@@ -164,7 +164,13 @@ svg.chart .mark { stroke: var(--ink); stroke-dasharray: 3 3; stroke-width: 1; }
 .glist b { font-variant-numeric: tabular-nums; }
 .glist .capk { width: 2px; height: 14px; border-radius: 0; background: var(--ink); margin: 0 10px 0 4px; }
 .fa-wrap { overflow-x: auto; margin: 0 0 6px; }
-.fa { display: grid; grid-template-columns: 118px repeat(12, minmax(34px, 1fr)); gap: 3px; font-size: 0.72rem; min-width: 560px; }
+.fa { display: grid; grid-template-columns: 118px repeat(12, minmax(34px, 1fr)) 84px; gap: 3px; font-size: 0.72rem; min-width: 650px; }
+.fa .fh.ft { font-weight: 700; color: var(--ink); }
+.fa .ftot { display: flex; flex-direction: column; justify-content: center; text-align: right; padding: 4px 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.fa .ftot b { font-size: 0.78rem; }
+.fa .ftot b.g { color: var(--accent); margin-top: 3px; }
+.fa .ftot small { font-size: 0.62rem; color: var(--muted); display: block; }
+.fa .ftot span { font-size: 0.72rem; margin-top: 3px; }
 .fa .fh { text-align: center; color: var(--muted); padding: 2px 0; }
 .fa .fm { text-align: center; font-size: 0.66rem; color: var(--muted); border-top: 2px solid var(--line); padding-top: 2px; min-height: 8px; }
 .fa .fm.k { border-top-color: var(--c-arce); color: var(--ink); font-weight: 700; }
@@ -1226,14 +1232,14 @@ function tousScenarios(inp, P, timing) {
       { t: 'Meilleur mois, ' + dlong(mmF.best.date) + ', ' + AIDES[mmF.best.sc.aide], sc: mmF.best.sc }
     ];
     var noms = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-    var h = '<div class="fa-wrap"><div class="fa"><div></div>' + noms.map(function (n) { return '<div class="fh">' + n + '</div>'; }).join('');
+    var h = '<div class="fa-wrap"><div class="fa"><div></div>' + noms.map(function (n) { return '<div class="fh">' + n + '</div>'; }).join('') + '<div class="fh ft">Total ' + an + '</div>';
     var fin = derived && derived.ok && inp.situation === 'csp' ? derived.finCSP : null;
     h += '<div></div>' + noms.map(function (n, i) {
       var tags = [];
       if (fin && fin.getFullYear() === an && fin.getMonth() === i) tags.push('fin du CSP');
       var dc = new Date(dateISO + 'T00:00:00'); if (dc.getFullYear() === an && dc.getMonth() === i) tags.push('création choisie');
       return '<div class="fm' + (tags.length ? ' k' : '') + '">' + tags.join('<br>') + '</div>';
-    }).join('');
+    }).join('') + '<div class="fm"></div>';
     lignes.forEach(function (l) {
       var cells = noms.map(function () { return { asp: 0, are: 0, arce: 0, ent: 0 }; }), tot = 0, ent = 0;
       l.sc.mois.forEach(function (m, i) {
@@ -1242,11 +1248,13 @@ function tousScenarios(inp, P, timing) {
         var c = cells[mid.getMonth()]; c.asp += m.asp; c.are += m.are; c.arce += m.arce; c.ent += m.ent;
       });
       cells.forEach(function (c) { tot += c.asp + c.are + c.arce; ent += c.ent; });
-      h += '<div class="fl">' + l.t + '<small>' + eur(tot) + ' d’allocations' + (ent > 0 ? ', plus ' + eur(ent) + ' tirés de l’entreprise' : '') + '</small></div>';
+      h += '<div class="fl">' + l.t + '</div>';
       cells.forEach(function (c) {
         var v = c.asp + c.are + c.arce, cls = c.arce > 0 ? 'arce' : (c.asp > 0 ? 'asp' : (c.are > 0 ? 'are' : 'none'));
         h += '<div class="fc ' + cls + '">' + (v > 0 ? Math.round(v).toLocaleString('fr-FR') : '0') + '</div>';
       });
+      /* Colonne des totaux de l'année, allocations puis total avec l'entreprise */
+      h += '<div class="ftot"><b>' + eur(tot) + '</b><small>allocations</small>' + (ent > 0 ? '<span>+ ' + eur(ent) + '<small>entreprise</small></span><b class="g">' + eur(tot + ent) + '</b><small>au total</small>' : '') + '</div>';
     });
     h += '</div></div><div class="legend"><span><i style="background:var(--c-asp)"></i>ASP</span><span><i style="background:var(--c-are)"></i>ARE</span><span><i style="background:var(--c-arce)"></i>ARCE, en capital</span><span><i style="background:var(--c-rest)"></i>aucune allocation</span></div>' +
       '<p class="note" style="margin-top:6px">Montants nets en euros, mois civils de ' + an + '. Le meilleur statut est retenu pour chaque option. « Sans création » suppose que tu restes en CSP puis à l’ARE jusqu’à la fin des droits.</p>';
