@@ -155,6 +155,9 @@ svg.chart .mark { stroke: var(--ink); stroke-dasharray: 3 3; stroke-width: 1; }
 .gauge span { display: block; height: 100%; }
 .gauge span:first-child { border-radius: 8px 0 0 8px; }
 .gauge span:last-of-type { border-radius: 0 8px 8px 0; }
+.seuil { margin: 10px 0 14px; }
+.seuil .st { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; font-size: 0.9rem; }
+.seuil .st span { color: var(--muted); font-size: 0.82rem; }
 .gauge .cap { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 2px solid var(--ink); }
 .gauge .tick { position: absolute; top: -6px; bottom: -6px; width: 0; border-left: 1px dashed var(--muted); }
 .glab { position: relative; height: 32px; font-size: 0.7rem; color: var(--muted); }
@@ -403,6 +406,7 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--a
     </div>
   </fieldset>
   <div id="svJauge"></div>
+  <div id="svSeuils"></div>
   <div class="tbl"><table class="mens sv" id="svTable"></table></div>
   <p class="note" id="svNote"></p>
   <div><button type="button" class="btn" id="svReset">Effacer mes saisies</button></div>
@@ -680,6 +684,34 @@ function caPourNet(statut, netM, acreOn, premiereAnnee, inp, P) {
   }
   return hi;
 }
+/* Seuils de chiffre d'affaires par année civile. Franchise de TVA (37 500 € puis seuil majoré de 41 250 €) et plafond micro (83 600 €),
+   ajustés l'année de création au prorata des jours restant à courir (impots.gouv, CGI art. 293 B et 293 D). */
+function seuilsCA(cas, dC) {
+  var parAn = {}, out = [];
+  cas.forEach(function (x) { var y = x.d.getFullYear(); (parAn[y] = parAn[y] || []).push(x); });
+  Object.keys(parAn).sort().forEach(function (k) {
+    var y = +k;
+    if (dC && y < dC.getFullYear()) return;
+    var nbJ = Math.round((new Date(y + 1, 0, 1) - new Date(y, 0, 1)) / 864e5), p = 1;
+    if (dC && dC.getFullYear() === y) p = Math.round((new Date(y + 1, 0, 1) - new Date(y, dC.getMonth(), dC.getDate())) / 864e5) / nbJ;
+    var s = { an: y, p: p, tva: REG.tvaSeuil * p, maj: REG.tvaMaj * p, micro: REG.microPlafond * p, ca: 0, mTva: null, mMaj: null, mMicro: null, nbMois: parAn[y].length };
+    parAn[y].forEach(function (x) {
+      s.ca += x.ca;
+      if (!s.mTva && s.ca > s.tva + 0.5) s.mTva = x.d;
+      if (!s.mMaj && s.ca > s.maj + 0.5) s.mMaj = x.d;
+      if (!s.mMicro && s.ca > s.micro + 0.5) s.mMicro = x.d;
+    });
+    out.push(s);
+  });
+  /* Deux années civiles de suite au-dessus du plafond micro, régime réel au 1er janvier suivant */
+  out.forEach(function (s, i) {
+    s.sortieMicro = i > 0 && out[i - 1].mMicro && s.mMicro ? new Date(s.an + 1, 0, 1) : null;
+    /* Franchise perdue au 1er janvier si le CA de l'année précédente a dépassé le seuil, TVA due toute l'année */
+    s.tvaDepuisJanv = i > 0 && !!out[i - 1].mTva;
+    if (s.tvaDepuisJanv) { s.mTva = null; s.mMaj = null; }
+  });
+  return out;
+}
 function ajMois(d, n) { return new Date(d.getFullYear(), d.getMonth() + n, d.getDate()); }
 /* timing, 'maintenant', 'finCSP' ou un nombre de mois avant la création */
 function simuler(inp, P, statut, aide, timing) {
@@ -798,18 +830,22 @@ function simuler(inp, P, statut, aide, timing) {
     a.pasPreleve = (inp.pasActuel || 0) / 100 * a.pasBase;
     a.solde = a.ir - a.pasPreleve;
   });
-  if (statut === 'micro') {
-    var caMax = Math.max(inp.ca1, inp.ca2);
-    if (caMax > REG.microPlafond) alerts.push('Dépasse le plafond micro de 83 600 €');
-    if (caMax > REG.tvaSeuil) alerts.push('TVA à facturer au-delà de 37 500 €, sauf formation exonérée');
-  }
+  var seuils = seuilsCA(mois.map(function (x, i) { return { d: ajMois(auj, i), ca: x.ca }; }), creationDate);
+  var moisTxt = function (d) { return d.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }); };
+  seuils.forEach(function (s) {
+    if (s.tvaDepuisJanv) { /* déjà signalé l'année précédente */ }
+    else if (s.mMaj) alerts.push('TVA à facturer dès ' + moisTxt(s.mMaj) + ', seuil majoré de ' + Math.round(s.maj).toLocaleString('fr-FR') + ' € dépassé, sauf formation exonérée');
+    else if (s.mTva) alerts.push('Seuil de TVA franchi en ' + moisTxt(s.mTva) + ', tolérance jusqu’au 31 décembre, TVA à facturer au 1er janvier ' + (s.an + 1) + ', sauf formation exonérée');
+    if (statut === 'micro' && s.sortieMicro) alerts.push('Deux années au-dessus du plafond micro, régime réel au 1er janvier ' + s.sortieMicro.getFullYear());
+    else if (statut === 'micro' && s.mMicro) alerts.push('Plafond micro de ' + Math.round(s.micro).toLocaleString('fr-FR') + ' € dépassé en ' + s.an + ', encore une année au-dessus et la micro prend fin');
+  });
   if (aide === 'maintien' && joursPlafond > 0 && joursPayes >= joursPlafond) alerts.push('Plafond de 60 % des droits atteint');
   if (inp.holding && statut !== 'micro' && statut !== 'ei') {
     alerts.push('Holding, ACRE et ARCE incertaines si tu ne détiens pas les parts en direct');
     if (csp) alerts.push('Holding, sa création compte comme une création et met fin au CSP');
   }
   return { statut: statut, aide: aide, timing: timing, ans: ans, dispo: ans[0].dispo + ans[1].dispo, verse: verse, capital: capital, alerts: alerts, joursPayes: joursPayes, jours: jours, mois: mois,
-    holdingCash: (ans[0].holding || 0) + (ans[1].holding || 0), creationDate: creationDate, acreMois: acreMois,
+    holdingCash: (ans[0].holding || 0) + (ans[1].holding || 0), creationDate: creationDate, seuils: seuils, acreMois: acreMois,
     joursCSP: csp ? Math.max(0, inp.joursSortie - jours) : 0,
     joursArce: aide === 'arce' ? Math.round(REG.cumulPlafond * jours) : 0,
     joursTotal: csp ? Math.round((inp.dureeDroits || 18) * REG.moisJ) : jours,
@@ -1309,6 +1345,31 @@ function tousScenarios(inp, P, timing) {
   }
 
   /* Suivi mensuel de l'ARE maintenue, à partir du CA réel saisi chaque mois */
+  /* Seuils de TVA et plafond micro dans le suivi, par année civile */
+  function renderSeuils(sl, type, dC) {
+    var mt = function (d) { return NOMS_MOIS[d.getMonth()] + ' ' + d.getFullYear(); };
+    var h = '<h3>Seuils de chiffre d’affaires</h3>';
+    sl.forEach(function (s) {
+      var max = Math.max(s.ca, type === 'micro' ? s.micro : s.maj) * 1.05, w = function (v) { return Math.min(100, 100 * v / max).toFixed(2) + '%'; };
+      var coul = s.mMaj || s.tvaDepuisJanv || (type === 'micro' && s.mMicro) ? 'var(--bad)' : (s.mTva ? 'var(--warn)' : 'var(--c-are)');
+      h += '<div class="seuil"><div class="st"><b>' + s.an + '</b><span>' + eur(s.ca) + ' de CA' + (s.nbMois < 12 ? ' sur ' + s.nbMois + ' mois' : '') + (s.p < 1 ? ', seuils ajustés à ' + Math.round(s.p * 100) + ' % (création le ' + dC.toLocaleDateString('fr-FR') + ')' : '') + '</span></div>' +
+        '<div class="gauge" role="img" aria-label="Chiffre d’affaires de ' + s.an + ' face aux seuils"><span style="width:' + w(s.ca) + ';background:' + coul + '"></span>' +
+        '<b class="cap" style="left:' + w(s.tva) + '" title="Franchise de TVA"></b><b class="cap" style="left:' + w(s.maj) + ';border-left-style:dashed" title="Seuil majoré"></b>' +
+        (type === 'micro' ? '<b class="cap" style="left:' + w(s.micro) + ';border-left-width:3px" title="Plafond micro"></b>' : '') + '</div><div class="glist">';
+      if (s.tvaDepuisJanv) h += '<div><i style="background:var(--bad)"></i><span>TVA à facturer toute l’année depuis le 1er janvier ' + s.an + ', le CA de ' + (s.an - 1) + ' ayant dépassé la franchise. Retour en franchise au 1er janvier ' + (s.an + 1) + ' seulement si le CA de ' + s.an + ' reste sous ' + eur(s.tva) + '</span></div>';
+      else if (s.mMaj) h += '<div><i style="background:var(--bad)"></i><span>Seuil majoré de ' + eur(s.maj) + ' dépassé en ' + mt(s.mMaj) + ', TVA à facturer dès le jour du dépassement</span></div>';
+      else if (s.mTva) h += '<div><i style="background:var(--warn)"></i><span>Franchise de ' + eur(s.tva) + ' dépassée en ' + mt(s.mTva) + '. Tolérance jusqu’au 31 décembre, encore ' + eur(s.maj - s.ca) + ' avant le seuil majoré. TVA à facturer au 1er janvier ' + (s.an + 1) + '</span></div>';
+      else h += '<div><i style="background:var(--c-are)"></i><span>Franchise de TVA, encore ' + eur(s.tva - s.ca) + ' avant ' + eur(s.tva) + ', puis tolérance jusqu’à ' + eur(s.maj) + '</span></div>';
+      if (type === 'micro') {
+        if (s.sortieMicro) h += '<div><i style="background:var(--bad)"></i><span>Deuxième année au-dessus du plafond, fin de la micro au 1er janvier ' + s.sortieMicro.getFullYear() + '</span></div>';
+        else if (s.mMicro) h += '<div><i style="background:var(--warn)"></i><span>Plafond micro de ' + eur(s.micro) + ' dépassé en ' + mt(s.mMicro) + '. Tu restes en micro en ' + (s.an + 1) + ', une seconde année au-dessus fait passer au réel au 1er janvier ' + (s.an + 2) + '</span></div>';
+        else h += '<div><i class="capk"></i><span>Plafond micro, encore ' + eur(s.micro - s.ca) + ' avant ' + eur(s.micro) + '</span></div>';
+      }
+      h += '</div></div>';
+    });
+    h += '<p class="note">Traits sur la barre, franchise de TVA, seuil majoré en pointillés' + (type === 'micro' ? ', plafond micro en trait épais' : '') + '. ' + (type === 'micro' ? 'CA saisi, ou prévu dans l’onglet Activité pour les mois vides.' : 'CA prévu dans l’onglet Activité, ta saisie ici étant une rémunération.') + ' La formation exonérée de TVA après le NDA compte peut-être à part, à valider avec ton expert-comptable.</p>';
+    $('svSeuils').innerHTML = h;
+  }
   function renderSuivi() {
     read();
     var inp = state.inp;
@@ -1357,9 +1418,16 @@ function tousScenarios(inp, P, timing) {
       var impot = pas * (J * netJ + e.impos);
       var brutM = e.brut + J * areJ, dedM = (e.brut - e.net) + (J * areJ - J * netJ) + impot;
       brutCum += brutM; dedCum += dedM; netCum += brutM - dedM;
-      rows.push({ md: md, key: key, saisi: saisi, prevu: prevu, retenu: retenu, J: J, brut: J * areJ, net: J * netJ, verse: J * netJ * (1 - pas), reste: cap - cum,
+      rows.push({ ca: type === 'micro' ? Math.max(0, v) : (i < 12 ? inp.ca1 : inp.ca2) / 12, md: md, key: key, saisi: saisi, prevu: prevu, retenu: retenu, J: J, brut: J * areJ, net: J * netJ, verse: J * netJ * (1 - pas), reste: cap - cum,
         brutM: brutM, dedM: dedM, brutCum: brutCum, dedCum: dedCum, netCum: netCum });
     }
+    var sl = seuilsCA(rows.map(function (x) { return { d: x.md, ca: x.ca }; }), dC);
+    renderSeuils(sl, type, dC);
+    var marque = {};
+    sl.forEach(function (s) {
+      var m = function (d, txt) { if (d) { var k = d.getFullYear() + '-' + d.getMonth(); marque[k] = (marque[k] ? marque[k] + ', ' : '') + txt; } };
+      m(s.mTva, 'seuil TVA'); m(s.mMaj, 'TVA due'); if (type === 'micro') m(s.mMicro, 'plafond micro');
+    });
     var finAff = Math.max(11, dernier + 2);
     for (var r = 0; r < rows.length; r++) { if (rows[r].reste <= 0) { finAff = Math.max(finAff, r + 1); break; } }
     rows = rows.slice(0, Math.min(24, finAff + 1));
@@ -1380,7 +1448,7 @@ function tousScenarios(inp, P, timing) {
     var lab = type === 'micro' ? 'CA HT du mois' : (type === 'tns' ? 'Rémunération' : 'Salaire brut');
     var t = '<thead><tr><th>Mois</th><th>' + lab + '</th><th>Jours payés</th><th>ARE nette</th><th>Reste plafond</th><th>Brut cumulé</th><th>Cotisations et impôts cumulés</th><th>Net global cumulé</th></tr></thead><tbody>';
     rows.forEach(function (x) {
-      t += '<tr' + (x.saisi == null ? ' class="estim"' : '') + '><td>' + NOMS_MOIS[x.md.getMonth()] + ' ' + String(x.md.getFullYear()).slice(2) + '</td>' +
+      t += '<tr' + (x.saisi == null ? ' class="estim"' : '') + '><td>' + NOMS_MOIS[x.md.getMonth()] + ' ' + String(x.md.getFullYear()).slice(2) + (marque[x.md.getFullYear() + '-' + x.md.getMonth()] ? '<small class="w">' + marque[x.md.getFullYear() + '-' + x.md.getMonth()] + '</small>' : '') + '</td>' +
         '<td><input class="sv-in" type="number" inputmode="numeric" min="0" step="1" data-k="' + x.key + '" aria-label="' + lab + ' de ' + NOMS_MOIS[x.md.getMonth()] + ' ' + x.md.getFullYear() + '" placeholder="' + Math.round(x.prevu) + '" value="' + (x.saisi != null ? x.saisi : '') + '"></td>' +
         '<td>' + x.J + ' j</td><td>' + eur(x.net) + '<small>versé ' + eur(x.verse) + '</small></td><td>' + x.reste + ' j<small>' + eur(x.reste * areJ) + '</small></td>' +
         '<td>' + eur(x.brutCum) + '<small>' + eur(x.brutM) + ' ce mois</small></td><td>' + eur(-x.dedCum) + '<small>' + eur(-x.dedM) + ' ce mois</small></td><td><b>' + eur(x.netCum) + '</b><small>' + eur(x.brutM - x.dedM) + ' ce mois</small></td></tr>';
@@ -1500,7 +1568,16 @@ function tousScenarios(inp, P, timing) {
     add(plusMois(cr, 6), 'Date limite du Start Coup de Pouce', 'Demande à la Région dans les 6 mois après l’immatriculation, après le parcours Ici je monte ma boîte.', 'limite', 'Région');
     if (sc.statut === 'micro') add(plusMois(cr, 1), 'Première déclaration de chiffre d’affaires', 'À l’Urssaf, chaque mois ou chaque trimestre selon ton choix.', 'demarche', 'Urssaf');
     add(plusMois(cr, 12), 'Fin de l’ACRE', 'Cotisations à taux plein à partir de ce moment.', 'jalon', 'Urssaf');
-    if (inp.ca1 > REG.tvaSeuil) add(plusMois(cr, Math.ceil(REG.tvaSeuil / (inp.ca1 / 12))), 'Seuil de franchise de TVA', 'Chiffre d’affaires cumulé au-delà de 37 500 €, TVA à facturer sauf formation exonérée.', 'limite', 'Impôts');
+    (sc.seuils || []).forEach(function (s) {
+      var lim = function (v) { return Math.round(v).toLocaleString('fr-FR') + ' €'; }, pro = s.p < 1 ? ', ajusté à ta date de création' : '';
+      if (s.mMaj) add(s.mMaj, 'Seuil majoré de TVA dépassé', 'CA de ' + s.an + ' au-delà de ' + lim(s.maj) + pro + '. TVA à facturer dès le jour du dépassement, sauf formation exonérée. Numéro de TVA à demander au service des impôts.', 'limite', 'Impôts');
+      else if (s.mTva) {
+        add(s.mTva, 'Seuil de franchise de TVA franchi', 'CA de ' + s.an + ' au-delà de ' + lim(s.tva) + pro + '. Période de tolérance, pas de TVA jusqu’au 31 décembre tant que tu restes sous ' + lim(s.maj) + '.', 'jalon', 'Impôts');
+        add(new Date(s.an + 1, 0, 1), 'TVA à facturer', 'Fin de la franchise, TVA sur tes factures à partir de cette date, sauf formation exonérée.', 'limite', 'Impôts');
+      }
+      if (sc.statut === 'micro' && s.mMicro) add(s.mMicro, 'Plafond micro dépassé', 'CA de ' + s.an + ' au-delà de ' + lim(s.micro) + pro + '. Tu restes en micro l’année suivante. Si elle dépasse aussi, passage au régime réel.', 'jalon', 'Impôts');
+      if (sc.statut === 'micro' && s.sortieMicro) add(s.sortieMicro, 'Fin de la micro-entreprise', 'Deuxième année de suite au-dessus du plafond, régime réel d’imposition à partir de cette date. Moment de passer en EI au réel ou en société.', 'limite', 'Impôts');
+    });
     add(plusMois(cr, 24), 'Deux ans d’activité', 'L’allocation des travailleurs indépendants devient accessible si l’entreprise doit cesser.', 'jalon', 'France Travail');
     if (D.decheance) add(D.decheance, 'Fin de la reprise possible des droits', 'Dernière date pour reprendre les droits non utilisés si l’activité cesse.', 'limite', 'France Travail');
     it.sort(function (a, b) { return a.d - b.d; });
@@ -1589,6 +1666,8 @@ function tousScenarios(inp, P, timing) {
     ['CSP et droits ARE', 'Les jours indemnisés en CSP sont retirés des droits ARE, jour pour jour (Code du travail R. 5422-1, circulaire Unédic 2026-06, fiche 3).', 'conf', ''],
     ['Allocation des travailleurs indépendants', '26,30 € par jour pendant 182 jours après 2 ans d’activité, en cas de liquidation, de redressement ou d’activité non viable.', 'conf', ''],
     ['ACRE', '25 % d’exonération, demande à l’Urssaf dans les 60 jours. Dégressivité hors micro à vérifier.', 'conf', 'https://entreprendre.service-public.gouv.fr/actualites/A18795'],
+    ['Seuils de TVA', 'Franchise jusqu’à 37 500 € de CA de services. Au-delà, tolérance jusqu’au 31 décembre puis TVA au 1er janvier suivant. Au-delà du seuil majoré de 41 250 €, TVA dès le jour du dépassement. L’année de création, seuils ajustés au prorata des jours restant à courir. Effet de la formation exonérée sur le seuil à vérifier.', 'conf', 'https://www.impots.gouv.fr/professionnel/questions/en-tant-que-micro-entrepreneur-puis-je-etre-redevable-de-la-tva'],
+    ['Plafond micro', '83 600 € de CA de services. Une année au-dessus, tu restes en micro. Deux années civiles de suite au-dessus, régime réel au 1er janvier suivant. Plafond ajusté au prorata l’année de création.', 'conf', 'https://www.economie.gouv.fr/micro-entreprise-que-se-passe-t-il-quand-le-seuil-de-chiffre-daffaires-est-depasse'],
     ['Micro-entreprise BNC', '25,6 % du CA, abattement fiscal de 34 %, plafond de 83 600 €.', 'conf', 'https://entreprendre.service-public.gouv.fr/vosdroits/F36232?profil=tout'],
     ['Non salariés, EI, EURL, gérant majoritaire', 'Assiette égale au revenu avant cotisations moins 26 %. Maladie progressive jusqu’à 6,35 %, retraite de base 17,87 %, complémentaire 8,1 % puis 9,1 %, invalidité 1,3 %, allocations familiales de 0 à 3,1 %, CSG et CRDS 9,7 %. Barème recoupé sur deux sources secondaires.', 'verif', 'https://www.impots.gouv.fr/la-reforme-de-lassiette-sociale'],
     ['Président de SASU et SAS', 'Barème salarié cadre sans chômage ni AGS, environ 37 % de charges patronales et 21 % de charges salariales sous le plafond. Réduction générale non appliquée.', 'verif', 'https://entreprendre.service-public.gouv.fr/vosdroits/F36007?profil=tout'],
