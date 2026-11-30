@@ -1029,7 +1029,12 @@ function tousScenarios(inp, P, timing) {
     return '<div class="legend">' + SRC.filter(function (s) { return keys.indexOf(s.k) >= 0; }).map(function (s) { return '<span><i style="background:' + s.c + '"></i>' + s.l + '</span>'; }).join('') + '</div>';
   }
   /* Décrit les montants réellement versés dans l'année, montant par mois et nombre de mois, sans moyenne */
-  function decrire(vals) {
+  function decrire(vals, sep) {
+    /* Mois négatifs (frais payés sans chiffre d'affaires) décrits à part des mois positifs */
+    if (sep && vals.some(function (v) { return v <= -1; }) && vals.some(function (v) { return v >= 1; })) {
+      var neg = vals.map(function (v) { return v <= -1 ? v : 0; }), pos = vals.map(function (v) { return v >= 1 ? v : 0; });
+      return decrire(pos) + '<br><span style="color:var(--warn)">' + decrire(neg) + '</span><small>frais sans chiffre d’affaires</small>';
+    }
     var nz = [];
     vals.forEach(function (v, i) { if (Math.abs(v) >= 1) nz.push({ v: v, i: i }); });
     if (!nz.length) return '<span class="vide">aucun</span>';
@@ -1056,7 +1061,7 @@ function tousScenarios(inp, P, timing) {
         if (kPas < 1) preleve += mm.reduce(function (p, m) { return p + m[c.k] * tauxPas; }, 0);
         var totN = nets.reduce(function (p, q) { return p + q; }, 0), totB = bruts.reduce(function (p, q) { return p + q; }, 0);
         tb += totB; tn += totN;
-        h += '<tr><td><i class="dot" style="background:' + s.c + '"></i>' + s.l + '</td><td>' + decrire(bruts) + '</td><td>' + decrire(nets) + '</td><td>' + eur(totN) + '</td></tr>';
+        h += '<tr><td><i class="dot" style="background:' + s.c + '"></i>' + s.l + '</td><td>' + decrire(bruts, c.k === 'ent') + '</td><td>' + decrire(nets, c.k === 'ent') + '</td><td>' + eur(totN) + '</td></tr>';
       });
       h += '<tr class="tot"><td>Total</td><td>' + eur(tb) + '<small>brut sur l’année</small></td><td></td><td>' + eur(tn) + '</td></tr>';
       if (modePas) {
