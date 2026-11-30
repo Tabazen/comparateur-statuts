@@ -133,6 +133,12 @@ h4.sub { font-family: var(--font-display); font-size: 0.9rem; margin: 18px 0 8px
 table.mens { font-size: 0.82rem; }
 table.mens td, table.mens th { padding: 6px 3px; }
 table.mens.reel { margin-bottom: 10px; }
+table.sv { font-size: 0.82rem; }
+table.sv td { vertical-align: middle; }
+table.sv td small { display: block; font-size: 0.68rem; color: var(--muted); }
+table.sv .sv-in { width: 88px; font-size: 0.9rem; padding: 6px 8px; }
+table.sv tr.estim td { color: var(--muted); }
+table.sv tr.estim .sv-in { border-style: dashed; }
 table.mens.reel td { vertical-align: top; }
 table.mens.reel small { display: block; font-size: 0.7rem; color: var(--muted); font-weight: 400; }
 table.mens.reel .vide { color: var(--muted); }
@@ -248,8 +254,8 @@ nav.tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line);
   padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
 }
-nav.tabs .in { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; }
-nav.tabs button { font: inherit; font-size: 0.7rem; font-weight: 700; border: 0; background: transparent; color: var(--muted); padding: 8px 2px; border-radius: 10px; cursor: pointer; display: grid; justify-items: center; gap: 2px; }
+nav.tabs .in { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; }
+nav.tabs button { font: inherit; font-size: 0.64rem; font-weight: 700; border: 0; background: transparent; color: var(--muted); padding: 8px 2px; border-radius: 10px; cursor: pointer; display: grid; justify-items: center; gap: 2px; }
 nav.tabs button svg { width: 22px; height: 22px; }
 nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
 @media (prefers-reduced-motion: no-preference) { .bar i { transition: width 0.3s ease; } }
@@ -376,6 +382,23 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--a
   <p class="note" id="resNote"></p>
 </section>
 
+<!-- SUIVI ARE -->
+<section class="view" id="v-suivi" hidden>
+  <h2>Suivi de l'ARE maintenue</h2>
+  <p class="lead">Saisis chaque mois le chiffre d'affaires réel. L'appli calcule l'ARE versée et ce qu'il reste du plafond de 60 % des droits.</p>
+  <fieldset class="optbox">
+    <div class="row2">
+      <div class="field"><label for="svDate">Date de création</label><input id="svDate" type="date"></div>
+      <div class="field"><label for="svType">Ce que tu déclares</label>
+        <select id="svType"><option value="micro">CA de micro-entreprise</option><option value="tns">Rémunération (EI, EURL, gérant majoritaire)</option><option value="sal">Salaire brut (président de SAS ou SASU)</option></select></div>
+    </div>
+  </fieldset>
+  <div id="svJauge"></div>
+  <div class="tbl"><table class="mens sv" id="svTable"></table></div>
+  <p class="note" id="svNote"></p>
+  <div><button type="button" class="btn" id="svReset">Effacer mes saisies</button></div>
+</section>
+
 <!-- ETAPES -->
 <section class="view" id="v-etapes" hidden>
   <h2>Étapes et jalons</h2>
@@ -445,6 +468,7 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--a
     <button type="button" data-v="situation" id="tab-situation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>Situation</button>
     <button type="button" data-v="activite" id="tab-activite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2"/></svg>Activité</button>
     <button type="button" data-v="resultats" id="tab-resultats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M12 20V5M19 20v-7"/></svg>Résultats</button>
+    <button type="button" data-v="suivi" id="tab-suivi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19h16"/><path d="M4 15l5-5 4 3 7-7"/><path d="M16 6h4v4"/></svg>Suivi</button>
     <button type="button" data-v="etapes" id="tab-etapes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3v18"/><circle cx="6" cy="6" r="2"/><circle cx="6" cy="13" r="2"/><circle cx="6" cy="19" r="1.5"/><path d="M11 6h9M11 13h7M11 19h5"/></svg>Étapes</button>
     <button type="button" data-v="aides" id="tab-aides"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M7 8h7a3 3 0 0 1 0 6H8"/></svg>Aides</button>
     <button type="button" data-v="regles" id="tab-regles"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7"/></svg>Règles</button>
@@ -834,8 +858,8 @@ function tousScenarios(inp, P, timing) {
   };
   var KEY = 'comparateur-statuts-v1';
   var state = { inp: Object.assign({}, SAMPLE), P: Object.assign({}, DEFAULT_P), view: 'situation', timing: 'maintenant', edited: false };
-  try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) { Object.assign(state.inp, s.inp || {}); Object.assign(state.P, s.P || {}); state.view = s.view || state.view; state.timing = s.timing || state.timing; state.edited = !!s.edited; state.aideFrise = s.aideFrise; state.aStatut = s.aStatut || ''; state.fNet = s.fNet || 'pas'; } } catch (e) {}
-  function save() { try { localStorage.setItem(KEY, JSON.stringify({ inp: state.inp, P: state.P, view: state.view, timing: state.timing, edited: state.edited, aideFrise: state.aideFrise, aStatut: state.aStatut, fNet: state.fNet })); } catch (e) {} }
+  try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) { Object.assign(state.inp, s.inp || {}); Object.assign(state.P, s.P || {}); state.view = s.view || state.view; state.timing = s.timing || state.timing; state.edited = !!s.edited; state.aideFrise = s.aideFrise; state.aStatut = s.aStatut || ''; state.fNet = s.fNet || 'pas'; state.suivi = s.suivi || {}; state.svType = s.svType || ''; } } catch (e) {}
+  function save() { try { localStorage.setItem(KEY, JSON.stringify({ inp: state.inp, P: state.P, view: state.view, timing: state.timing, edited: state.edited, aideFrise: state.aideFrise, aStatut: state.aStatut, fNet: state.fNet, suivi: state.suivi, svType: state.svType })); } catch (e) {} }
 
   var $ = function (id) { return document.getElementById(id); };
   var eur = function (v) { return Math.round(v).toLocaleString('fr-FR') + ' €'; };
@@ -904,13 +928,14 @@ function tousScenarios(inp, P, timing) {
 
   function setView(v) {
     state.view = v;
-    ['situation', 'activite', 'resultats', 'etapes', 'aides', 'regles'].forEach(function (x) {
+    ['situation', 'activite', 'resultats', 'suivi', 'etapes', 'aides', 'regles'].forEach(function (x) {
       $('v-' + x).hidden = x !== v;
       var b = $('tab-' + x); if (x === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     if (v === 'resultats') renderResults();
     if (v === 'aides') renderAides();
     if (v === 'etapes') renderFrise();
+    if (v === 'suivi') renderSuivi();
     window.scrollTo(0, 0); save();
   }
 
@@ -1246,6 +1271,66 @@ function tousScenarios(inp, P, timing) {
     return '<ul class="avislist">' + pts.join('') + '</ul><p class="note" style="margin-top:8px">Avis établi par Claude à partir de tes chiffres et des règles vérifiées au 30/11/2026. Il ne remplace pas l’avis de France Travail, de l’Urssaf ou d’un expert-comptable.</p>';
   }
 
+  /* Suivi mensuel de l'ARE maintenue, à partir du CA réel saisi chaque mois */
+  function renderSuivi() {
+    read();
+    var inp = state.inp;
+    var iso = function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    if (!inp.dateCreation) inp.dateCreation = iso(calcMeilleurMois().best.date);
+    $('svDate').value = inp.dateCreation;
+    var type = state.svType || ((state.aStatut === 'sasu' || state.aStatut === 'sas') ? 'sal' : (state.aStatut && state.aStatut !== 'micro' ? 'tns' : 'micro'));
+    $('svType').value = type;
+    var dC = new Date(inp.dateCreation + 'T00:00:00');
+    var csp = inp.situation === 'csp', d = csp ? deriveCSP(inp, dC) : null;
+    var areJ = d ? d.areJ : inp.areJ, sjr = d ? d.sjr : inp.sjr, jours = d ? d.joursSortie : inp.joursDE;
+    var cap = Math.floor(REG.cumulPlafond * jours), salRef = sjr * REG.moisJ;
+    var netJ = allocNetJ(areJ, sjr, inp.csgAlloc), pas = (inp.pasActuel || 0) / 100, abatt = REG.microAbatt[inp.typeAct];
+    var saisies = state.suivi || {}, cum = 0, cumReel = 0, eurReel = 0, rows = [], dernier = -1;
+    for (var i = 0; i < 24; i++) {
+      var md = new Date(dC.getFullYear(), dC.getMonth() + i, 1), key = md.getFullYear() + '-' + String(md.getMonth() + 1).padStart(2, '0');
+      var brutSal = (inp.remu || 0) / 12 / 0.79;
+      var prevu = type === 'micro' ? (i < 12 ? inp.ca1 : inp.ca2) / 12 : (type === 'tns' ? (inp.remu || 0) / 12 : brutSal);
+      var saisi = saisies[key] != null && saisies[key] !== '' ? +saisies[key] : null;
+      if (saisi != null) dernier = i;
+      var v = saisi != null ? saisi : prevu;
+      var retenu = type === 'micro' ? (v > 0 ? Math.max(0, v - Math.max(v * abatt, 305 / 12)) : 0) : Math.max(0, v);
+      var J = 0;
+      if (cum < cap && areJ > 0) {
+        J = Math.max(0, Math.round(Math.min(30 * areJ - REG.reduc * retenu, salRef - retenu) / areJ));
+        J = Math.min(J, cap - cum);
+      }
+      cum += J;
+      if (saisi != null) { cumReel += J; eurReel += J * areJ; }
+      rows.push({ md: md, key: key, saisi: saisi, prevu: prevu, retenu: retenu, J: J, brut: J * areJ, net: J * netJ, verse: J * netJ * (1 - pas), reste: cap - cum });
+    }
+    var finAff = Math.max(11, dernier + 2);
+    for (var r = 0; r < rows.length; r++) { if (rows[r].reste <= 0) { finAff = Math.max(finAff, r + 1); break; } }
+    rows = rows.slice(0, Math.min(24, finAff + 1));
+    var cumEstim = Math.min(cap, rows.reduce(function (p, x) { return p + x.J; }, 0)) - cumReel;
+    /* Jauge du plafond de 60 % et de la réserve de 40 % */
+    var T = Math.max(1, jours), pc = function (x) { return (100 * x / T).toFixed(2) + '%'; };
+    var g = '<h3>Droits à la création, ' + jours + ' jours</h3><div class="gauge" role="img" aria-label="Plafond de 60 pour cent des droits">' +
+      (cumReel > 0 ? '<span style="width:' + pc(cumReel) + ';background:var(--c-are)"></span>' : '') +
+      (cumEstim > 0 ? '<span style="width:' + pc(cumEstim) + ';background:var(--c-are);opacity:.4"></span>' : '') +
+      '<b class="cap" style="left:' + pc(cap) + '"></b></div>' +
+      '<div class="glist">' +
+      '<div><i style="background:var(--c-are)"></i><span>Consommés d’après tes saisies</span><b>' + cumReel + ' j, ' + eur(eurReel) + '</b></div>' +
+      '<div><i style="background:var(--c-are);opacity:.4"></i><span>Prévus pour les mois non saisis (CA de l’onglet Activité)</span><b>' + cumEstim + ' j</b></div>' +
+      '<div><i style="background:var(--c-rest)"></i><span>Reste du plafond de 60 % après tes saisies</span><b>' + (cap - cumReel) + ' j, ' + eur((cap - cumReel) * areJ) + ' brut</b></div>' +
+      '<div><i class="capk"></i><span>Plafond de 60 %</span><b>' + cap + ' j, ' + eur(cap * areJ) + ' brut</b></div>' +
+      '<div><i style="background:var(--line)"></i><span>Réserve de 40 %, reprise seulement si l’entreprise cesse</span><b>' + (jours - cap) + ' j</b></div></div>';
+    $('svJauge').innerHTML = g;
+    var lab = type === 'micro' ? 'CA HT du mois' : (type === 'tns' ? 'Rémunération' : 'Salaire brut');
+    var t = '<thead><tr><th>Mois</th><th>' + lab + '</th><th>Jours payés</th><th>ARE nette</th><th>Reste plafond</th></tr></thead><tbody>';
+    rows.forEach(function (x) {
+      t += '<tr' + (x.saisi == null ? ' class="estim"' : '') + '><td>' + NOMS_MOIS[x.md.getMonth()] + ' ' + String(x.md.getFullYear()).slice(2) + '</td>' +
+        '<td><input class="sv-in" type="number" inputmode="numeric" min="0" step="1" data-k="' + x.key + '" aria-label="' + lab + ' de ' + NOMS_MOIS[x.md.getMonth()] + ' ' + x.md.getFullYear() + '" placeholder="' + Math.round(x.prevu) + '" value="' + (x.saisi != null ? x.saisi : '') + '"></td>' +
+        '<td>' + x.J + ' j</td><td>' + eur(x.net) + '<small>versé ' + eur(x.verse) + '</small></td><td>' + x.reste + ' j<small>' + eur(x.reste * areJ) + '</small></td></tr>';
+    });
+    $('svTable').innerHTML = t + '</tbody>';
+    $('svNote').textContent = 'ARE de ' + eur(areJ * 30) + ' brut par mois sans activité (' + areJ.toLocaleString('fr-FR') + ' € par jour). Chaque mois, France Travail retire 70 % du revenu retenu' + (type === 'micro' ? ' (CA moins l’abattement de ' + Math.round(abatt * 100) + ' %)' : '') + ' et paie le nombre de jours restant, arrondi. Les lignes en gris clair utilisent le CA prévu de l’onglet Activité tant que tu n’as rien saisi. ARE nette sans impôt, « versé » après prélèvement à la source de ' + pct(pas) + '.';
+  }
+
   /* Frise annuelle des allocations nettes, trois options comparées mois par mois */
   function friseAnnee(dateISO, aide, mmF) {
     var inp = state.inp, P = state.P, auj = refDate, an = AN(0);
@@ -1453,6 +1538,21 @@ function tousScenarios(inp, P, timing) {
 
   document.querySelectorAll('nav.tabs button').forEach(function (b) { b.addEventListener('click', function () { setView(b.dataset.v); }); });
   document.querySelectorAll('[data-sit]').forEach(function (b) { b.addEventListener('click', function () { state.inp.situation = b.dataset.sit; renderSituation(); save(); }); });
+  $('svTable').addEventListener('change', function (e) {
+    var k = e.target.getAttribute && e.target.getAttribute('data-k'); if (!k) return;
+    state.suivi = state.suivi || {};
+    if (e.target.value === '') delete state.suivi[k]; else state.suivi[k] = Math.max(0, parseFloat(e.target.value) || 0);
+    save(); renderSuivi();
+    var n = document.querySelector('.sv-in[data-k="' + k + '"]'); if (n) { var tr = n.closest('tr'), nx = tr && tr.nextElementSibling && tr.nextElementSibling.querySelector('.sv-in'); if (nx) nx.focus(); }
+  });
+  $('svDate').addEventListener('change', function () { state.inp.dateCreation = $('svDate').value; $('dateCreation').value = state.inp.dateCreation; save(); renderSuivi(); });
+  $('svType').addEventListener('change', function () { state.svType = $('svType').value; save(); renderSuivi(); });
+  var svConfirm = false;
+  $('svReset').addEventListener('click', function () {
+    if (!svConfirm) { svConfirm = true; $('svReset').textContent = 'Toucher encore pour effacer toutes les saisies'; setTimeout(function () { svConfirm = false; $('svReset').textContent = 'Effacer mes saisies'; }, 4000); return; }
+    svConfirm = false; state.suivi = {}; save(); renderSuivi(); $('svReset').textContent = 'Saisies effacées';
+    setTimeout(function () { $('svReset').textContent = 'Effacer mes saisies'; }, 2000);
+  });
   document.querySelectorAll('[data-rn]').forEach(function (b) { b.addEventListener('click', function () {
     var ouverts = [].slice.call(document.querySelectorAll('details.sc[open]')).map(function (d) { return d.id; });
     state.fNet = b.dataset.rn; renderResults(); save();
