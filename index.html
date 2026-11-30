@@ -279,9 +279,9 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--a
       <div class="field"><label for="dureeDroits">Durée totale des droits (mois)</label><input id="dureeDroits" type="number" inputmode="numeric" min="1" max="27"><span class="hint">12 mois de CSP puis l'ARE. Chaque jour de CSP est retiré des droits ARE.</span></div>
       <div class="field" style="align-self:center"><label class="check"><input id="age55" type="checkbox"><span>55 ans ou plus<small>À la fin du contrat, pour la dégressivité.</small></span></label></div>
     </div>
-    <div class="field"><label for="csgAlloc">CSG et CRDS sur tes allocations</label>
-      <select id="csgAlloc"><option value="exo">Aucune (colonne Cotis. sociales vide sur ton relevé)</option><option value="reduit">Taux réduit, 4,3 %</option><option value="normal">Taux normal, 6,7 %</option></select>
-      <span class="hint">Regarde la colonne Cotis. sociales de ton relevé de situation France Travail.</span></div>
+    <div class="field"><label for="csgAlloc">CSG et CRDS sur l'ARE et l'ARCE</label>
+      <select id="csgAlloc"><option value="normal">Taux normal, 6,7 %</option><option value="reduit">Taux réduit, 4,3 %</option><option value="exo">Exonéré (revenu fiscal faible)</option></select>
+      <span class="hint">L'ASP n'en supporte pas, seulement la retraite de 3 %. Le taux de l'ARE dépend de ton revenu fiscal, le simulateur France Travail applique le taux normal.</span></div>
     <div id="cspCalc"></div>
   </fieldset>
 
@@ -661,7 +661,8 @@ function simuler(inp, P, statut, aide, timing) {
   var capital = allocJ * jours;
   var sjr = csp ? inp.aspJ / 0.75 : inp.sjr;
   var salRef = sjr * REG.moisJ, plafond60 = REG.cumulPlafond * capital, verse = 0;
-  var aspNetJ = allocNetJ(inp.aspJ, sjr, inp.csgAlloc), areNetJ = allocNetJ(allocJ, sjr, inp.csgAlloc);
+  /* L'ASP ne supporte que la retraite complémentaire, l'ARE supporte aussi la CSG et la CRDS (relevé et simulateur France Travail) */
+  var aspNetJ = allocNetJ(inp.aspJ, sjr, 'exo'), areNetJ = allocNetJ(allocJ, sjr, inp.csgAlloc);
   var joursPlafond = Math.floor(REG.cumulPlafond * jours), joursPayes = 0, joursMois = 0;
   var ans = [0, 1].map(function () { return { ca: 0, cotis: 0, is: 0, vl: 0, divPrel: 0, aides: 0, impSal: 0, impNs: 0, cash: 0, ir: 0, tmi: 0, pas: 0,
     entBrut: 0, aspBrut: 0, aspNet: 0, areBrut: 0, areNet: 0, arceBrut: 0, arceNet: 0 }; });
@@ -766,7 +767,8 @@ function allocNetJ(aJ, sjr, csgMode) {
   if (!(aJ > 0)) return 0;
   var ret = aJ > 32.13 ? Math.min(0.03 * sjr, aJ - 32.13) : 0;
   var tx = CSG_ALLOC[csgMode] != null ? CSG_ALLOC[csgMode] : CSG_ALLOC.normal;
-  var csg = Math.min(tx * 0.9825 * aJ, Math.max(0, aJ - ret - SMIC_J));
+  /* Base de la CSG, allocation moins la retraite complémentaire, à 98,25 % (vérifié sur le simulateur France Travail) */
+  var csg = Math.min(tx * 0.9825 * (aJ - ret), Math.max(0, aJ - ret - SMIC_J));
   return aJ - ret - csg;
 }
 
@@ -855,7 +857,7 @@ function tousScenarios(inp, P, timing) {
     var fr = function (x) { return x.toLocaleString('fr-FR', { maximumFractionDigits: 2, minimumFractionDigits: 2 }); };
     var h = '<div class="kv">' +
       '<div><b>' + fr(d.sjr) + ' €</b><span>Salaire journalier de référence (ASP ÷ 0,75)</span></div>' +
-      '<div><b>' + fr(d.areJ) + ' € par jour</b><span>ARE après le CSP, soit ' + eur(d.areJ * 30) + ' brut par mois (30 jours)</span></div>' +
+      '<div><b>' + fr(d.areJ) + ' € par jour</b><span>ARE après le CSP, soit ' + eur(d.areJ * 30) + ' brut et ' + eur(allocNetJ(d.areJ, d.sjr, state.inp.csgAlloc) * 30) + ' net par mois (30 jours)</span></div>' +
       '<div><b>' + (d.restCSP > 0 ? d.moisCSP.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' mois' : 'Terminé') + '</b><span>CSP restant, fin le ' + d.finCSP.toLocaleDateString('fr-FR') + '</span></div>' +
       '<div><b>' + d.joursSortie + ' jours</b><span>Droits restants aujourd’hui, sur ' + d.total + ' au total</span></div>' +
       '<div><b>' + d.joursFin + ' jours</b><span>Droits ARE restants à la fin du CSP</span></div>' +
@@ -1194,7 +1196,7 @@ function tousScenarios(inp, P, timing) {
       var dd = derived && derived.ok ? derived : null;
       var txt = '<li><b>Date, ' + dlong(mm.best.date) + '.</b> C’est le mois qui donne le meilleur résultat parmi les dates possibles, en ' + STATUTS[mm.best.sc.statut] + ' avec ' + AIDES[mm.best.sc.aide] + '. ';
       if (csp && dd) {
-        var aspMois = allocNetJ(inp.aspJ, inp.aspJ / 0.75, inp.csgAlloc) * 30, arceMois = dd.areJ * 30 * REG.arceNet, seuilNet = Math.max(0, aspMois - arceMois);
+        var aspMois = allocNetJ(inp.aspJ, inp.aspJ / 0.75, 'exo') * REG.moisJ, arceMois = dd.areJ * 30 * REG.arceNet, seuilNet = Math.max(0, aspMois - arceMois);
         var seuilCA = seuilNet / (1 - REG.microTaux[inp.typeAct] * (1 - REG.acre) - REG.cfp[inp.typeAct]);
         txt += 'La règle derrière ce calcul, chaque mois de CSP en plus te rapporte ' + eur(aspMois) + ' d’ASP nette, mais réduit ton ARCE d’environ ' + eur(arceMois) + ', puisque les jours de CSP sont retirés de tes droits. Créer plus tôt n’est donc rentable que si l’entreprise te rapporte plus de ' + eur(seuilNet) + ' nets par mois, soit environ ' + eur(seuilCA) + ' de chiffre d’affaires mensuel en micro-entreprise. ';
       }
