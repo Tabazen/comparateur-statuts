@@ -1286,6 +1286,14 @@ function tousScenarios(inp, P, timing) {
     var cap = Math.floor(REG.cumulPlafond * jours), salRef = sjr * REG.moisJ;
     var netJ = allocNetJ(areJ, sjr, inp.csgAlloc), pas = (inp.pasActuel || 0) / 100, abatt = REG.microAbatt[inp.typeAct];
     var saisies = state.suivi || {}, cum = 0, cumReel = 0, eurReel = 0, rows = [], dernier = -1;
+    /* Cumuls de l'année civile, remis à zéro en janvier */
+    var caCum = 0, netCum = 0, moC = dC.getMonth(), acreMois = type === 'micro' ? (Math.floor(moC / 3) + 4) * 3 - moC : 12;
+    var netEntreprise = function (v, i) {
+      var acre = inp.acre && i < acreMois;
+      if (type === 'micro') return anneeActivite('micro', v * 12, inp.charges || 0, acre, inp, state.P).cash / 12;
+      if (type === 'tns') return v;
+      return calcSal(v * 12, (state.P.at || 0) / 100, acre).net / 12;
+    };
     for (var i = 0; i < 24; i++) {
       var md = new Date(dC.getFullYear(), dC.getMonth() + i, 1), key = md.getFullYear() + '-' + String(md.getMonth() + 1).padStart(2, '0');
       var brutSal = (inp.remu || 0) / 12 / 0.79;
@@ -1301,7 +1309,11 @@ function tousScenarios(inp, P, timing) {
       }
       cum += J;
       if (saisi != null) { cumReel += J; eurReel += J * areJ; }
-      rows.push({ md: md, key: key, saisi: saisi, prevu: prevu, retenu: retenu, J: J, brut: J * areJ, net: J * netJ, verse: J * netJ * (1 - pas), reste: cap - cum });
+      if (md.getMonth() === 0 && i > 0) { caCum = 0; netCum = 0; }
+      var entN = netEntreprise(v, i);
+      caCum += v; netCum += entN + J * netJ;
+      rows.push({ md: md, key: key, saisi: saisi, prevu: prevu, retenu: retenu, J: J, brut: J * areJ, net: J * netJ, verse: J * netJ * (1 - pas), reste: cap - cum,
+        entN: entN, caCum: caCum, netCum: netCum });
     }
     var finAff = Math.max(11, dernier + 2);
     for (var r = 0; r < rows.length; r++) { if (rows[r].reste <= 0) { finAff = Math.max(finAff, r + 1); break; } }
@@ -1321,14 +1333,15 @@ function tousScenarios(inp, P, timing) {
       '<div><i style="background:var(--line)"></i><span>Réserve de 40 %, reprise seulement si l’entreprise cesse</span><b>' + (jours - cap) + ' j</b></div></div>';
     $('svJauge').innerHTML = g;
     var lab = type === 'micro' ? 'CA HT du mois' : (type === 'tns' ? 'Rémunération' : 'Salaire brut');
-    var t = '<thead><tr><th>Mois</th><th>' + lab + '</th><th>Jours payés</th><th>ARE nette</th><th>Reste plafond</th></tr></thead><tbody>';
+    var t = '<thead><tr><th>Mois</th><th>' + lab + '</th><th>Jours payés</th><th>ARE nette</th><th>Reste plafond</th><th>' + (type === 'micro' ? 'CA cumulé' : lab + ' cumulé') + '</th><th>Net cumulé</th></tr></thead><tbody>';
     rows.forEach(function (x) {
       t += '<tr' + (x.saisi == null ? ' class="estim"' : '') + '><td>' + NOMS_MOIS[x.md.getMonth()] + ' ' + String(x.md.getFullYear()).slice(2) + '</td>' +
         '<td><input class="sv-in" type="number" inputmode="numeric" min="0" step="1" data-k="' + x.key + '" aria-label="' + lab + ' de ' + NOMS_MOIS[x.md.getMonth()] + ' ' + x.md.getFullYear() + '" placeholder="' + Math.round(x.prevu) + '" value="' + (x.saisi != null ? x.saisi : '') + '"></td>' +
-        '<td>' + x.J + ' j</td><td>' + eur(x.net) + '<small>versé ' + eur(x.verse) + '</small></td><td>' + x.reste + ' j<small>' + eur(x.reste * areJ) + '</small></td></tr>';
+        '<td>' + x.J + ' j</td><td>' + eur(x.net) + '<small>versé ' + eur(x.verse) + '</small></td><td>' + x.reste + ' j<small>' + eur(x.reste * areJ) + '</small></td>' +
+        '<td>' + eur(x.caCum) + '<small>en ' + x.md.getFullYear() + '</small></td><td><b>' + eur(x.netCum) + '</b><small>dont ' + eur(x.entN) + ' d’entreprise ce mois</small></td></tr>';
     });
     $('svTable').innerHTML = t + '</tbody>';
-    $('svNote').textContent = 'ARE de ' + eur(areJ * 30) + ' brut par mois sans activité (' + areJ.toLocaleString('fr-FR') + ' € par jour). Chaque mois, France Travail retire 70 % du revenu retenu' + (type === 'micro' ? ' (CA moins l’abattement de ' + Math.round(abatt * 100) + ' %)' : '') + ' et paie le nombre de jours restant, arrondi. Les lignes en gris clair utilisent le CA prévu de l’onglet Activité tant que tu n’as rien saisi. ARE nette sans impôt, « versé » après prélèvement à la source de ' + pct(pas) + '.';
+    $('svNote').textContent = 'ARE de ' + eur(areJ * 30) + ' brut par mois sans activité (' + areJ.toLocaleString('fr-FR') + ' € par jour). Chaque mois, France Travail retire 70 % du revenu retenu' + (type === 'micro' ? ' (CA moins l’abattement de ' + Math.round(abatt * 100) + ' %)' : '') + ' et paie le nombre de jours restant, arrondi. Les lignes en gris clair utilisent le CA prévu de l’onglet Activité tant que tu n’as rien saisi. ARE nette sans impôt, « versé » après prélèvement à la source de ' + pct(pas) + '. Le net cumulé additionne, depuis janvier, le revenu net de l’entreprise' + (type === 'micro' ? ' (CA moins cotisations et charges)' : '') + ' et l’ARE nette, avant impôt sur le revenu. Les cumuls repartent de zéro chaque 1er janvier.';
   }
 
   /* Frise annuelle des allocations nettes, trois options comparées mois par mois */
