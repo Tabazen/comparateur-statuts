@@ -1436,6 +1436,17 @@ function tousScenarios(inp, P, timing) {
       }
     }
     add(cr, 'Immatriculation en ' + STATUTS[sc.statut], 'Sur le guichet unique de l’INPI. Garde l’extrait ou le Kbis pour France Travail.', 'jalon', 'Création');
+    /* Déclaration d'activité de formation (NDA), service-public F19087 et Bpifrance Création */
+    var conv = cr;
+    if (inp.debutCA) { var dca = new Date(inp.debutCA + '-01T00:00:00'); if (!isNaN(dca) && dca > cr) conv = dca; }
+    add(cr, 'Créer ton compte Mon Activité Formation', 'Avec ton numéro SIRET, dès l’immatriculation. C’est là que se dépose la déclaration d’activité d’organisme de formation.', 'demarche', 'DREETS');
+    add(conv, 'Signer ta première convention de formation', 'Signée par les deux parties, elle déclenche le délai de 3 mois pour la déclaration d’activité. Contenu, objectifs, durée, prix et modalités d’évaluation.', 'jalon', 'Formation');
+    add(plusMois(conv, 3), 'Date limite de la déclaration d’activité (NDA)', 'Sur Mon Activité Formation, au plus tard 3 mois après la première convention. Pièces, justificatif SIRET ou RNE, extrait de casier judiciaire (bulletin n° 3), copie de la convention signée, présentation de l’activité (modèle de l’arrêté du 24 novembre 2025 pour une micro-entreprise), liste des intervenants avec leurs titres, pièce d’identité.', 'limite', 'DREETS');
+    add(plusMois(conv, 5), 'Numéro de déclaration d’activité au plus tard', 'La DREETS répond dans les 2 mois suivant le dossier complet, son silence vaut enregistrement. Le NDA figure ensuite sur tes conventions, devis et factures. Ce n’est pas un agrément.', 'jalon', 'DREETS');
+    add(plusMois(conv, 5), 'Exonération de TVA de la formation', 'Une fois le NDA obtenu, la formation professionnelle continue peut être exonérée de TVA. Démarche et date d’effet à valider avec ton expert-comptable.', 'demarche', 'Impôts');
+    add(plusMois(cr, 3), 'Règlement intérieur applicable aux stagiaires', 'À établir dans les 3 mois qui suivent le début de l’activité de formation.', 'limite', 'Formation');
+    add(plusMois(conv, 5), 'Qualiopi, si tes clients financent par un OPCO, France Travail ou la Région', 'Certification obligatoire pour ces financements, auprès d’un certificateur accrédité par le Cofrac. Inutile pour des entreprises qui paient sur leurs fonds propres.', 'demarche', 'Formation');
+    add(new Date(conv.getFullYear() + 1, 4, 31), 'Premier bilan pédagogique et financier (BPF)', 'Chaque année sur Mon Activité Formation, pour l’année précédente. Date fixée par le ministère du Travail, en général fin avril ou fin mai. Sans BPF, ou sans formation déclarée, le NDA devient caduc.', 'limite', 'DREETS');
     add(cr, 'Choisir entre ARCE et maintien de l’ARE', 'Choix définitif. L’ARCE n’est plus possible une fois le maintien commencé.', 'limite', 'France Travail');
     add(plusJours(cr, 60), 'Date limite de demande d’ACRE', 'À l’Urssaf, dans les 60 jours après le début d’activité. Sans ACRE, pas d’ARCE.', 'limite', 'Urssaf');
     if (aide === 'arce') {
