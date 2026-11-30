@@ -218,6 +218,16 @@ ul.aidlist { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 
 /* Aides et règles */
 .aid { border-bottom: 1px solid var(--line); padding: 14px 0; display: grid; gap: 6px; }
 .aid h4 { margin: 0; font-family: var(--font-display); font-size: 1rem; }
+.aid .ahead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.aid .etat { font-size: 0.72rem; font-weight: 700; white-space: nowrap; padding: 2px 8px; border-radius: 999px; }
+.aid.etat-ok .etat { background: var(--accent-soft); color: var(--good); }
+.aid.etat-cond .etat { background: var(--warn-soft); color: var(--warn); }
+.aid.etat-tard .etat { background: var(--accent-soft); color: var(--accent); }
+.aid.etat-non { opacity: 0.45; }
+.aid.etat-non .etat { background: var(--line); color: var(--muted); }
+.aid.etat-non h4 { text-decoration: line-through; text-decoration-thickness: 1px; }
+.aid .why { font-weight: 700; font-size: 0.88rem; }
+.optbox { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; margin-bottom: 12px; }
 .aid p { margin: 0; font-size: 0.92rem; }
 .amount { font-family: var(--font-display); font-weight: 700; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
 a { color: var(--accent); }
@@ -376,7 +386,19 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--a
 
 <!-- AIDES -->
 <section class="view" id="v-aides" hidden>
-  <h2>Aides Normandie et Bpifrance</h2>
+  <h2>Aides selon ton option</h2>
+  <fieldset class="optbox">
+    <legend>Option retenue</legend>
+    <div class="row2">
+      <div class="field"><label for="aStatut">Statut</label><select id="aStatut"><option value="">Le meilleur pour cette date</option><option value="micro">Micro-entreprise</option><option value="ei">EI au réel</option><option value="eurl">EURL</option><option value="sarl">SARL</option><option value="sasu">SASU</option><option value="sas">SAS</option></select></div>
+      <div class="field"><label for="aDate">Date de création</label><input id="aDate" type="date"></div>
+    </div>
+    <div class="seg" role="group" aria-label="Aide de France Travail">
+      <button type="button" id="aa-arce" data-aa="arce">ARCE</button>
+      <button type="button" id="aa-are" data-aa="maintien">ARE maintenue</button>
+    </div>
+    <p class="note" id="aResume" style="margin:4px 0 0"></p>
+  </fieldset>
   <p class="lead">Elles financent le démarrage sans changer le revenu. Toutes sont à confirmer auprès des organismes.</p>
   <fieldset>
     <div class="row2">
@@ -793,8 +815,8 @@ function tousScenarios(inp, P, timing) {
   };
   var KEY = 'comparateur-statuts-v1';
   var state = { inp: Object.assign({}, SAMPLE), P: Object.assign({}, DEFAULT_P), view: 'situation', timing: 'maintenant', edited: false };
-  try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) { Object.assign(state.inp, s.inp || {}); Object.assign(state.P, s.P || {}); state.view = s.view || state.view; state.timing = s.timing || state.timing; state.edited = !!s.edited; state.aideFrise = s.aideFrise; } } catch (e) {}
-  function save() { try { localStorage.setItem(KEY, JSON.stringify({ inp: state.inp, P: state.P, view: state.view, timing: state.timing, edited: state.edited, aideFrise: state.aideFrise })); } catch (e) {} }
+  try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) { Object.assign(state.inp, s.inp || {}); Object.assign(state.P, s.P || {}); state.view = s.view || state.view; state.timing = s.timing || state.timing; state.edited = !!s.edited; state.aideFrise = s.aideFrise; state.aStatut = s.aStatut || ''; } } catch (e) {}
+  function save() { try { localStorage.setItem(KEY, JSON.stringify({ inp: state.inp, P: state.P, view: state.view, timing: state.timing, edited: state.edited, aideFrise: state.aideFrise, aStatut: state.aStatut })); } catch (e) {} }
 
   var $ = function (id) { return document.getElementById(id); };
   var eur = function (v) { return Math.round(v).toLocaleString('fr-FR') + ' €'; };
@@ -1299,25 +1321,68 @@ function tousScenarios(inp, P, timing) {
   function renderAides() {
     read();
     var i = state.inp, besoin = i.besoin, cdp = 0, cdpTxt;
+    /* Option retenue, partagée avec l'onglet Étapes (date et aide) */
+    var aide = state.aideFrise || 'arce'; if (aide === 'arce' && !i.acre) aide = 'maintien';
+    var mmA = calcMeilleurMois();
+    var isoA = function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    if (!i.dateCreation) i.dateCreation = isoA(mmA.best.date);
+    $('aDate').value = i.dateCreation; $('aDate').min = isoA(aujourdhui());
+    $('aStatut').value = state.aStatut || '';
+    $('aa-arce').setAttribute('aria-pressed', aide === 'arce'); $('aa-are').setAttribute('aria-pressed', aide === 'maintien');
+    var lst = tousScenarios(i, state.P, i.dateCreation).filter(function (x) { return x.aide === aide; });
+    var sc = (state.aStatut ? lst.filter(function (x) { return x.statut === state.aStatut; })[0] : null) || lst[0];
+    var st = sc.statut, dC = new Date(i.dateCreation + 'T00:00:00'), auj = aujourdhui();
+    var societe = st !== 'micro' && st !== 'ei', hold = i.holding && societe;
+    var csp = i.situation === 'csp', finCSP = derived && derived.ok && csp ? derived.finCSP : null;
+    var ijOk = dC >= mmA.auPlusTot;
+    $('aResume').textContent = STATUTS[st] + ' avec ' + AIDES[aide] + ', création le ' + dlong(dC) + '. Les aides impossibles avec cette option sont grisées.';
     if (besoin <= 0) cdpTxt = 'Indique le montant de ton projet.';
     else if (besoin > 90000) cdpTxt = 'Projet de plus de 90 000 €, hors plafond en création.';
     else {
       var cdpMicro = Math.min(1300, 0.5 * besoin), cdpSoc = Math.min(besoin < 45000 ? 2200 : 3000, 0.5 * besoin);
-      cdp = cdpSoc;
-      cdpTxt = 'Prime forfaitaire de ' + eur(cdpMicro) + ' en micro-entreprise, ' + eur(cdpSoc) + ' pour les autres statuts (' + (besoin < 45000 ? 'projet de moins de 45 000 €' : 'projet de 45 000 à 90 000 €') + '), sans dépasser la moitié des dépenses du plan de financement.';
+      cdp = st === 'micro' ? cdpMicro : cdpSoc;
+      cdpTxt = 'Prime forfaitaire de ' + eur(cdp) + ' pour ' + (st === 'micro' ? 'une micro-entreprise' : 'une création de ' + (besoin < 45000 ? 'moins de 45 000 €' : '45 000 à 90 000 €')) + ', sans dépasser la moitié des dépenses du plan de financement.';
     }
     var ph = Math.min(80000, Math.max(0, besoin / 3));
+    var ati = new Date(dC.getFullYear() + 2, dC.getMonth(), dC.getDate());
+    var arceMontant = sc.capital * REG.arceNet;
     var items = [
-      { t: 'Ici je monte ma boîte, Région Normandie', amt: 'Gratuit', p: 'Accompagnement payé par la Région, en deux étapes (structuration du projet, puis accès aux prêts d’honneur, au microcrédit et aux garanties). Pour un premier projet ou une entreprise fermée depuis 5 ans, en activité principale, coût de création de 90 000 € au plus. Les professions libérales réglementées sont exclues, la formation et le conseil ne le sont pas. Il dure de 1 à 8 mois, et l’immatriculation doit attendre au moins 1 mois après le début de l’accompagnement.', c: 'conf', w: 'Créer pendant le CSP suppose d’avoir commencé ce parcours au moins un mois avant.' },
-      { t: 'Start Coup de Pouce, Région Normandie', amt: cdp ? 'jusqu’à ' + eur(cdp) : '', p: cdpTxt + ' Subvention versée à la personne. Conditions, entreprise immatriculée après l’accompagnement Ici je monte ma boîte, demande dans les 6 mois suivant l’immatriculation, un prêt bancaire, un prêt d’honneur ou un microcrédit obtenu pour le projet, et l’entreprise comme activité principale.', c: 'conf' },
-      { t: 'Prêt d’honneur Création-Reprise, Bpifrance', amt: besoin > 0 ? 'jusqu’à ' + eur(ph) : '', p: 'De 1 000 à 80 000 € à taux zéro, prêté à la personne, sans garantie. Il faut d’abord obtenir un prêt d’honneur d’Initiative France ou de Réseau Entreprendre. Les prêts d’honneur couvrent au plus un tiers du financement total, sur 1 à 7 ans avec un différé de 0 à 24 mois. Micro-entreprises acceptées.', c: 'conf' },
-      { t: 'Prêt d’honneur, Initiative Centre Manche', amt: '10 000 € en moyenne', p: 'Prêt personnel à taux zéro et sans garantie, avec un parrain après le lancement. Plateforme de Saint-Lô pour le Centre Manche (Saint-Lô Agglo, Coutances Mer et Bocage et communautés voisines). C’est la porte d’entrée vers le prêt Bpifrance, et il compte comme le prêt exigé par le Coup de Pouce. Durée, plafond et prêt bancaire associé à demander à la plateforme.', c: 'conf', l: 'https://www.initiative-centremanche.com/' },
-      { t: 'Filet de sécurité, allocation des travailleurs indépendants (ATI)', amt: '26,30 € par jour', p: 'Environ 800 € par mois pendant 6 mois si l’entreprise cesse. Conditions, 2 ans d’activité sans interruption dans la même entreprise, liquidation ou redressement judiciaire ou cessation définitive pour activité non viable (baisse d’au moins 30 % des revenus attestée par un expert-comptable ou la CCI), au moins 10 000 € de revenus sur l’une des deux années précédentes, ressources personnelles inférieures au RSA. Ouverte aussi aux dirigeants de SAS. Non cumulable avec l’ARE, qui reste prioritaire.', c: 'conf' },
-      { t: 'ARCE et ACRE', amt: '', p: 'Cumulables avec toutes les aides ci-dessus. L’ACRE se demande dans les 60 jours, sinon l’ARCE est perdue aussi.', c: 'conf' }
+      { t: 'ARCE, aide à la création de France Travail', amt: aide === 'arce' ? eur(arceMontant) + ' en 2 fois' : '', etat: aide === 'arce' ? (hold ? 'cond' : 'ok') : 'non',
+        why: aide === 'arce' ? (hold ? 'Incertaine avec une holding, contrôle par détention indirecte.' : 'Versée le ' + dlong(dC) + ' et le ' + dlong(plusMois(dC, 6)) + '.') : 'Tu as choisi l’ARE maintenue, les deux aides ne se cumulent pas.',
+        p: '60 % des droits restants à la création, moins 3 %. ACRE obligatoire.', c: 'conf' },
+      { t: 'ARE maintenue', amt: aide === 'maintien' ? eur(sc.verse) + ' brut au total' : '', etat: aide === 'maintien' ? 'ok' : 'non',
+        why: aide === 'maintien' ? 'Versée chaque mois, réduite de 70 % de tes revenus, jusqu’à 60 % des droits.' : 'Tu as choisi l’ARCE, le maintien n’est plus possible.',
+        p: 'Les 40 % restants reviennent si l’entreprise cesse, ou par la commission (IPR) sans aucun revenu tiré de l’activité.', c: 'conf' },
+      { t: 'ACRE, exonération de 25 % des cotisations', amt: '', etat: i.acre ? 'ok' : (aide === 'arce' ? 'non' : 'cond'),
+        why: i.acre ? 'À demander à l’Urssaf avant le ' + dlong(plusJours(dC, 60)) + '.' : 'Case ACRE décochée dans l’onglet Activité.',
+        p: st === 'micro' ? 'En micro-entreprise, taux de cotisations réduit d’un quart jusqu’à la fin du 3e trimestre qui suit le début d’activité (' + sc.acreMois + ' mois ici).' : 'Exonération partielle pendant 12 mois, dégressive entre 75 % et 100 % du PASS.', c: 'conf' },
+      { t: 'Ici je monte ma boîte, Région Normandie', amt: 'Gratuit', etat: ijOk ? 'ok' : 'non',
+        why: ijOk ? 'Parcours à commencer au plus tard le ' + dlong(plusMois(dC, -1)) + '.' : 'Création moins d’un mois après le début possible du parcours.',
+        p: 'Accompagnement payé par la Région, structuration du projet puis accès aux prêts d’honneur, au microcrédit et aux garanties. Premier projet, activité principale, coût de création de 90 000 € au plus. Formation et conseil acceptés.', c: 'conf' },
+      { t: 'Start Coup de Pouce, Région Normandie', amt: cdp ? eur(cdp) : '', etat: !ijOk ? 'non' : (besoin > 90000 ? 'non' : 'cond'),
+        why: !ijOk ? 'Il faut avoir suivi Ici je monte ma boîte avant la création.' : (besoin > 90000 ? 'Projet au-dessus de 90 000 €.' : 'À demander avant le ' + dlong(plusMois(dC, 6)) + ', avec un prêt obtenu pour le projet.'),
+        p: cdpTxt + ' Subvention versée à la personne, entreprise comme activité principale.', c: 'conf' },
+      { t: 'Prêt d’honneur, Initiative Centre Manche', amt: '10 000 € en moyenne', etat: 'ok',
+        why: 'Tous statuts. Comité d’agrément à passer avant le ' + dlong(dC) + '.',
+        p: 'Prêt personnel à taux zéro et sans garantie, avec un parrain. Porte d’entrée vers le prêt Bpifrance, et prêt exigé pour le Coup de Pouce.', c: 'conf', l: 'https://www.initiative-centremanche.com/' },
+      { t: 'Prêt d’honneur Création-Reprise, Bpifrance', amt: besoin > 0 ? 'jusqu’à ' + eur(ph) : '', etat: hold ? 'cond' : (societe ? 'ok' : 'cond'),
+        why: hold ? 'Il faut être actionnaire de l’entreprise, ce que la holding empêche en direct.' : (societe ? 'Tu es associé de ta société.' : 'Micro-entreprises acceptées, mais la condition « être actionnaire » est à clarifier avec Initiative.'),
+        p: 'De 1 000 à 80 000 € à taux zéro, après un prêt d’honneur d’Initiative ou de Réseau Entreprendre, au plus un tiers du financement total.', c: 'conf' },
+      { t: 'Exonération de CFE', amt: '', etat: dC.getMonth() === 11 ? 'cond' : 'ok',
+        why: 'Exonérée en ' + dC.getFullYear() + ', moitié en ' + (dC.getFullYear() + 1) + (dC.getMonth() === 11 ? ', donc un seul mois exonéré pour une création en décembre.' : '.') + ' Déclaration 1447-C-SD avant le 31 décembre ' + dC.getFullYear() + '.',
+        p: 'Automatique sur déclaration' + (st === 'micro' ? ', et nulle en micro-entreprise tant que le chiffre d’affaires ne dépasse pas 5 000 €.' : '.'), c: 'conf' },
+      { t: 'Allocation des travailleurs indépendants (ATI)', amt: '26,30 € par jour', etat: 'tard',
+        why: 'Accessible à partir du ' + dlong(ati) + ', après 2 ans d’activité, seulement si l’entreprise cesse.',
+        p: 'Environ 800 € par mois pendant 6 mois, en cas de liquidation, de redressement ou d’activité non viable, avec au moins 10 000 € de revenus sur une des deux années précédentes. Non cumulable avec l’ARE.', c: 'conf' }
     ];
+    if (csp && finCSP && dC <= finCSP) items.push({ t: 'Prime au reclassement et indemnité différentielle (CSP)', amt: '', etat: 'non', why: 'Réservées à la reprise d’un emploi salarié, pas à une création.', p: 'La création met fin au CSP et à l’ASP.', c: 'conf' });
     var gap = Math.max(0, besoin - i.apport - cdp);
+    var ordre = { ok: 0, cond: 1, tard: 2, non: 3 };
+    var libEtat = { ok: 'Possible', cond: 'Sous conditions', tard: 'Plus tard', non: 'Impossible avec cette option' };
+    items.sort(function (a, b) { return ordre[a.etat] - ordre[b.etat]; });
     $('aidList').innerHTML = items.map(function (x) {
-      return '<div class="aid"><h4>' + x.t + '</h4>' + (x.amt ? '<div class="amount">' + x.amt + '</div>' : '') + '<p>' + x.p + '</p>' + (x.w ? '<div class="chips"><span class="chip warn">' + x.w + '</span></div>' : '') + '<div class="chips"><span class="chip ' + x.c + '">' + (x.c === 'conf' ? 'Confirmé' : 'À vérifier') + '</span>' + (x.l ? ' <a href="' + x.l + '" target="_blank" rel="noopener">Source</a>' : '') + '</div></div>';
+      return '<div class="aid etat-' + x.etat + '"><div class="ahead"><h4>' + x.t + '</h4><span class="etat">' + libEtat[x.etat] + '</span></div>' + (x.amt && x.etat !== 'non' ? '<div class="amount">' + x.amt + '</div>' : '') +
+        '<p class="why">' + x.why + '</p><p>' + x.p + '</p>' + (x.l && x.etat !== 'non' ? '<div class="chips"><a href="' + x.l + '" target="_blank" rel="noopener">Source</a></div>' : '') + '</div>';
     }).join('') + (besoin > 0 ? '<p class="note">Reste à financer après apport et Coup de Pouce, ' + eur(gap) + ', par prêt d’honneur et prêt bancaire.</p>' : '');
   }
 
@@ -1348,6 +1413,9 @@ function tousScenarios(inp, P, timing) {
 
   document.querySelectorAll('nav.tabs button').forEach(function (b) { b.addEventListener('click', function () { setView(b.dataset.v); }); });
   document.querySelectorAll('[data-sit]').forEach(function (b) { b.addEventListener('click', function () { state.inp.situation = b.dataset.sit; renderSituation(); save(); }); });
+  $('aDate').addEventListener('change', function () { state.inp.dateCreation = $('aDate').value; $('dateCreation').value = state.inp.dateCreation; renderAides(); save(); });
+  $('aStatut').addEventListener('change', function () { state.aStatut = $('aStatut').value; renderAides(); save(); });
+  document.querySelectorAll('[data-aa]').forEach(function (b) { b.addEventListener('click', function () { state.aideFrise = b.dataset.aa; renderAides(); save(); }); });
   $('dateCreation').addEventListener('change', function () { state.inp.dateCreation = $('dateCreation').value; renderFrise(); save(); });
   $('ftBest').addEventListener('click', function () { state.inp.dateCreation = ''; $('dateCreation').value = ''; renderFrise(); save(); });
   document.querySelectorAll('[data-fa]').forEach(function (b) { b.addEventListener('click', function () { state.aideFrise = b.dataset.fa; renderFrise(); save(); }); });
