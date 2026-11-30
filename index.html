@@ -305,8 +305,17 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--a
     <legend>Foyer fiscal</legend>
     <div class="row2">
       <div class="field"><label for="parts">Nombre de parts</label><input id="parts" type="number" inputmode="decimal" step="0.5" min="1"></div>
-      <div class="field"><label for="autres">Autres revenus du foyer par an (€)</label><input id="autres" type="number" inputmode="numeric"></div>
+      <div class="field"><label for="autres">Autres revenus imposables par an (€)</label><input id="autres" type="number" inputmode="numeric"></div>
     </div>
+    <div class="field"><label for="foyerMode">Revenus du conjoint (marié ou pacsé)</label>
+      <select id="foyerMode"><option value="aucun">Aucun, je déclare seul</option><option value="conjoint">Salaire brut du conjoint</option><option value="rfr">Revenu fiscal de référence du foyer</option></select>
+      <span class="hint">Avec un conjoint, le calcul passe en imposition commune avec au moins 2 parts.</span></div>
+    <div class="field" id="fConj" hidden><label for="conjBrut">Salaire brut annuel du conjoint (€)</label><input id="conjBrut" type="number" inputmode="numeric"><span class="hint">Brut mensuel fois 12, primes comprises. Net imposable estimé à 82 % du brut, puis abattement de 10 %.</span></div>
+    <div class="row2" id="fRfr" hidden>
+      <div class="field"><label for="rfr">Revenu fiscal de référence (€)</label><input id="rfr" type="number" inputmode="numeric"><span class="hint">Sur ton dernier avis d’impôt.</span></div>
+      <div class="field"><label for="rfrMoi">Dont tes propres revenus (€)</label><input id="rfrMoi" type="number" inputmode="numeric"><span class="hint" id="rfrMoiHint">Ton salaire net imposable après 10 %, ligne de l’avis.</span></div>
+    </div>
+    <p class="note" id="foyerNote" hidden></p>
     <div class="field"><label for="pasActuel">Mon taux de prélèvement à la source actuel (%)</label><input id="pasActuel" type="number" inputmode="decimal" step="0.1" min="0" max="60"><span class="hint">Sur impots.gouv, espace particulier, rubrique Gérer mon prélèvement à la source.</span></div>
     <label class="check"><input id="couple" type="checkbox"><span>Imposition commune<small>Marié ou pacsé, pour le calcul de la décote.</small></span></label>
   </fieldset>
@@ -488,7 +497,7 @@ var REG = {
   bareme: [[11600, 0], [29579, 0.11], [84577, 0.30], [181917, 0.41], [Infinity, 0.45]],
   decote: { seul: [897, 1982], couple: [1483, 3277], coef: 0.4525 },
   abatt10Max: 14426,
-  arceNet: 0.60 * 0.97, cumulPlafond: 0.60, reduc: 0.70, moisJ: 30.42
+  arceNet: 0.60 * 0.97, netImpSal: 0.82, cumulPlafond: 0.60, reduc: 0.70, moisJ: 30.42
 };
 var DEFAULT_P = { at: 0.8, ret: 7 };
 
@@ -563,6 +572,20 @@ function acreFacteur(revAnnuel) {
   if (revAnnuel <= 0.75 * p) return REG.acre;
   if (revAnnuel >= p) return 0;
   return REG.acre * (p - revAnnuel) / (0.25 * p);
+}
+/* Revenus du conjoint en imposition commune, depuis son salaire brut ou depuis le revenu fiscal de référence du foyer */
+function foyer(inp) {
+  var m = inp.foyerMode || 'aucun', r = { rev: 0, base: 0, parts: inp.parts, couple: inp.couple };
+  if (m === 'aucun') return r;
+  r.parts = Math.max(2, inp.parts); r.couple = true;
+  if (m === 'conjoint') {
+    var ni = Math.max(0, inp.conjBrut || 0) * REG.netImpSal;
+    r.rev = ni - Math.min(ni * 0.10, REG.abatt10Max); r.base = ni;
+  } else {
+    var moi = inp.rfrMoi > 0 ? inp.rfrMoi : (inp.rfrMoiEst || 0);
+    r.rev = Math.max(0, (inp.rfr || 0) - moi); r.base = r.rev / 0.9;
+  }
+  return r;
 }
 function impotRevenu(revImposable, parts, couple) {
   var q = Math.max(0, revImposable) / parts, imp = 0, prev = 0, tmi = 0;
@@ -747,9 +770,11 @@ function simuler(inp, P, statut, aide, timing) {
   /* PER, déduction des versements (CGI art. 154 bis pour les non-salariés au réel, art. 163 quatervicies sinon) */
   var tnsReel = statut === 'ei' || statut === 'eurl' || (statut === 'sarl' && inp.part > 50);
   var perV = Math.max(0, inp.perAn || 0), report = 0;
+  var fy = foyer(inp), parts = fy.parts, couple = fy.couple;
   ans.forEach(function (a, y) {
     var sal = a.impSal + inp.autres, ab = Math.min(sal * 0.10, REG.abatt10Max);
-    var rev0 = sal - ab + a.impNs, ir0 = impotRevenu(rev0, inp.parts, inp.couple);
+    var rev0 = sal - ab + a.impNs + fy.rev, ir0 = impotRevenu(rev0, parts, couple);
+    a.revConjoint = fy.rev;
     var plaf;
     if (tnsReel) plaf = plafond154bis(statut === 'ei' ? a.impNs : a.impSal);
     else if (y === 0) plaf = Math.max(0, inp.perPlafond || 0);
@@ -759,17 +784,17 @@ function simuler(inp, P, statut, aide, timing) {
     }
     var ded = Math.min(perV, plaf);
     if (!tnsReel) report = Math.max(0, plaf - ded);
-    var ir = ded > 0 ? impotRevenu(Math.max(0, rev0 - ded), inp.parts, inp.couple) : ir0;
+    var ir = ded > 0 ? impotRevenu(Math.max(0, rev0 - ded), parts, couple) : ir0;
     a.irSansPer = ir0.impot; a.perVerse = perV; a.perDeduit = ded; a.perPlafond = plaf; a.perEco = ir0.impot - ir.impot; a.tmiSansPer = ir0.tmi;
     a.ir = ir.impot; a.tmi = ir.tmi;
-    var base = a.impSal + a.impNs + inp.autres;
+    var base = a.impSal + a.impNs + inp.autres + fy.base;
     a.pas = base > 0 ? a.ir / base : 0;
     a.dispo = a.cash + a.aides - a.ir - perV;
     /* Prélèvement à la source au taux actuel, retenu par France Travail et par la société sur le salaire d'un président.
        Les revenus d'indépendant (micro, EI, gérant majoritaire) n'ont pas d'acompte la première année sauf demande. */
     var aidesNet = a.aspNet + a.areNet + a.arceNet;
     var salCollecte = (statut === 'sasu' || statut === 'sas' || (statut === 'sarl' && inp.part <= 50)) ? Math.max(0, a.impSal - aidesNet) : 0;
-    a.pasBase = aidesNet + salCollecte + inp.autres;
+    a.pasBase = aidesNet + salCollecte + inp.autres + fy.base;
     a.pasPreleve = (inp.pasActuel || 0) / 100 * a.pasBase;
     a.solde = a.ir - a.pasPreleve;
   });
@@ -852,7 +877,7 @@ function tousScenarios(inp, P, timing) {
 (function () {
   var SAMPLE = {
     situation: 'csp', cspDebut: '2026-08-01', aspJ: 82.5, csgAlloc: 'normal', dureeDroits: 18, age55: false, moisCSP: 0, areJpost: 0, joursSortie: 0,
-    areJ: 62.7, joursDE: 600, sjr: 110, parts: 1, autres: 0, couple: false,
+    areJ: 62.7, joursDE: 600, sjr: 110, parts: 1, autres: 0, couple: false, foyerMode: 'aucun', conjBrut: 0, rfr: 0, rfrMoi: 0,
     typeAct: 'bnc', ca1: 40000, ca2: 70000, charges: 6000, acre: true, vl: false,
     remu: 24000, distrib: true, part: 100, capital: 1000, besoin: 15000, apport: 3000, perAn: 0, perPlafond: 4710, pasActuel: 5, cfe: 400, holding: false, holdingFrais: 1500, netVoulu: 3000, tjm: 600
   };
@@ -865,7 +890,7 @@ function tousScenarios(inp, P, timing) {
   var eur = function (v) { return Math.round(v).toLocaleString('fr-FR') + ' €'; };
   var pct = function (v, d) { return (v * 100).toLocaleString('fr-FR', { maximumFractionDigits: d == null ? 1 : d }) + ' %'; };
 
-  var NUM = ['aspJ', 'dureeDroits', 'areJ', 'joursDE', 'sjr', 'parts', 'autres', 'ca1', 'ca2', 'charges', 'remu', 'part', 'capital', 'besoin', 'apport', 'perAn', 'perPlafond', 'pasActuel', 'cfe', 'holdingFrais', 'netVoulu', 'tjm'];
+  var NUM = ['aspJ', 'dureeDroits', 'areJ', 'joursDE', 'sjr', 'parts', 'autres', 'conjBrut', 'rfr', 'rfrMoi', 'ca1', 'ca2', 'charges', 'remu', 'part', 'capital', 'besoin', 'apport', 'perAn', 'perPlafond', 'pasActuel', 'cfe', 'holdingFrais', 'netVoulu', 'tjm'];
   var CHK = ['couple', 'acre', 'vl', 'distrib', 'age55', 'holding'];
   function aujourdhui() { var d = new Date(); d.setHours(0, 0, 0, 0); return d; }
   var derived = null, refDate = new Date(new Date().getFullYear() + 1, 0, 1);
@@ -877,6 +902,7 @@ function tousScenarios(inp, P, timing) {
     NUM.forEach(function (k) { $(k).value = state.inp[k]; });
     CHK.forEach(function (k) { $(k).checked = !!state.inp[k]; });
     $('typeAct').value = state.inp.typeAct;
+    $('foyerMode').value = state.inp.foyerMode || 'aucun';
     $('csgAlloc').value = state.inp.csgAlloc || 'normal';
     $('cspDebut').value = state.inp.cspDebut || '';
     $('debutCA').value = state.inp.debutCA || '';
@@ -902,12 +928,21 @@ function tousScenarios(inp, P, timing) {
     if (d.degressif) h += '<ul class="alerts"><li>Salaire journalier supérieur à 162,40 €, l’ARE peut baisser de 30 % à partir du 7e mois d’indemnisation, sans descendre sous 92,57 € (soit ' + fr(d.areDeg) + ' € par jour). À confirmer pour les jours passés en CSP.</li></ul>';
     box.innerHTML = h;
   }
+  function renderFoyer() {
+    var m = $('foyerMode').value;
+    $('fConj').hidden = m !== 'conjoint'; $('fRfr').hidden = m !== 'rfr';
+    $('rfrMoiHint').textContent = 'Ton net imposable après 10 %. Laissé à 0, estimé à ' + eur(state.inp.rfrMoiEst || 0) + ' depuis ton salaire journalier.';
+    var fy = foyer(state.inp), n = $('foyerNote');
+    n.hidden = m === 'aucun';
+    if (m !== 'aucun') n.textContent = 'Revenus du conjoint retenus, ' + eur(fy.rev) + ' imposables par an, foyer de ' + String(fy.parts).replace('.', ',') + ' parts en imposition commune.';
+  }
   function read() {
     NUM.forEach(function (k) { var v = parseFloat($(k).value); state.inp[k] = isFinite(v) ? v : 0; });
     if (state.inp.parts < 1) state.inp.parts = 1;
     state.inp.part = Math.min(100, Math.max(1, state.inp.part || 100));
     CHK.forEach(function (k) { state.inp[k] = $(k).checked; });
     state.inp.typeAct = $('typeAct').value;
+    state.inp.foyerMode = $('foyerMode').value;
     state.inp.csgAlloc = $('csgAlloc').value;
     /* L'ARCE est soumise à la CSG et à la CRDS (francetravail.fr), au même taux que tes allocations */
     var txA = CSG_ALLOC[state.inp.csgAlloc] != null ? CSG_ALLOC[state.inp.csgAlloc] : CSG_ALLOC.normal;
@@ -923,6 +958,8 @@ function tousScenarios(inp, P, timing) {
     Object.keys(PMAP).forEach(function (id) { var v = parseFloat($(id).value); state.P[PMAP[id]] = isFinite(v) ? v : DEFAULT_P[PMAP[id]]; });
     derived = deriveCSP(state.inp, aujourdhui());
     var dRef = deriveCSP(state.inp, refDate);
+    var sjrMoi = state.inp.situation === 'csp' && derived && derived.ok ? derived.sjr : state.inp.sjr;
+    state.inp.rfrMoiEst = Math.round(Math.max(0, sjrMoi) * 365 * REG.netImpSal * 0.9);
     state.inp.areJpost = dRef.areJ; state.inp.moisCSP = dRef.moisCSP; state.inp.joursSortie = dRef.joursSortie; state.inp.restCSPj = dRef.restCSP;
   }
 
@@ -1560,6 +1597,8 @@ function tousScenarios(inp, P, timing) {
     ['Holding', 'Dividendes remontés quasi sans impôt (régime mère-fille, quote-part de 5 %). Sa création met fin au CSP, l’ACRE et l’ARCE deviennent incertaines, le gérant d’EURL ou de SARL devient assimilé salarié.', 'verif', ''],
     ['Dividendes', 'Flat tax de 31,4 % depuis 2026. En EURL et SARL, cotisations au-delà de 10 % du capital.', 'conf', 'https://www.service-public.gouv.fr/particuliers/vosdroits/F34913/1_7?lang=fr'],
     ['Épargne retraite (PER)', 'Déduction des versements, plafond de 10 % du bénéfice plus 15 % entre 1 et 8 PASS pour les non-salariés au réel (4 806 € à 88 911 €), plafond de l’avis d’impôt sinon (4 710 € à 37 680 € en 2026). Report des plafonds non utilisés sur 3 ans, 5 ans à partir de 2026. Calcul fiscal seulement.', 'conf', 'https://www.service-public.gouv.fr/particuliers/actualites/A18841'],
+    ['Revenus du conjoint', 'En imposition commune (mariage ou Pacs), les revenus du conjoint s’ajoutent au foyer, qui compte au moins 2 parts. Depuis le salaire brut, net imposable estimé à 82 % du brut (cotisations salariales déductibles d’un non-cadre), puis abattement de 10 %. Depuis le revenu fiscal de référence, la part du conjoint est le RFR moins tes propres revenus, supposée stable. Estimation.', 'verif', 'https://www.service-public.gouv.fr/particuliers/vosdroits/F1419?lang=fr'],
+    ['Contrôle croisé des cotisations', 'Pour 40 000 € de revenu non salarié, l’appli calcule 12 438 € de cotisations et le simulateur cotisations TNS de Swapn 12 462 € (assiette de 29 600 € dans les deux cas), soit 24 € d’écart. Contrôle fait le 30/11/2026, source privée.', 'conf', 'https://www.swapn.fr/simulateurs/simulateur-cotisations-tns'],
     ['Impôt sur le revenu', 'Barème 2026 en 5 tranches, décote de 897 € ou 1 483 €. Taux du PAS estimé, plafonnement du quotient familial non calculé.', 'conf', 'https://www.service-public.gouv.fr/particuliers/vosdroits/F1419?lang=fr']
   ];
   function renderRules() {
@@ -1602,16 +1641,16 @@ function tousScenarios(inp, P, timing) {
     if (!e.target.id) return;
     if (['besoin', 'apport'].indexOf(e.target.id) < 0 && !PMAP[e.target.id]) { state.edited = true; renderSituation(); }
     read(); save();
-    if (state.view === 'situation') renderCspCalc();
+    if (state.view === 'situation') { renderCspCalc(); renderFoyer(); }
     if (state.view === 'aides') renderAides();
   });
   $('resetBtn').addEventListener('click', function () {
     state.inp = Object.assign({}, SAMPLE); state.P = Object.assign({}, DEFAULT_P); state.edited = false;
-    fill(); read(); renderCspCalc(); renderSituation(); save(); $('resetBtn').textContent = 'Valeurs d’exemple remises';
+    fill(); read(); renderCspCalc(); renderFoyer(); renderSituation(); save(); $('resetBtn').textContent = 'Valeurs d’exemple remises';
     setTimeout(function () { $('resetBtn').textContent = 'Revenir aux valeurs d’exemple'; }, 2000);
   });
 
-  fill(); read(); renderCspCalc(); renderSituation(); renderRules(); setView(state.view);
+  fill(); read(); renderCspCalc(); renderFoyer(); renderSituation(); renderRules(); setView(state.view);
 })();
 </script>
 
