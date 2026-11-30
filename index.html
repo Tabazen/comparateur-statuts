@@ -368,6 +368,10 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--a
   <div id="objectif"></div>
   <details class="avis" id="avisBox" open><summary>Mon avis sur la meilleure solution</summary><div id="avis"></div></details>
   <h3>Tous les scénarios</h3>
+  <div class="seg" role="group" aria-label="Montants affichés dans le détail" style="margin-bottom:8px">
+    <button type="button" id="rn-pas" data-rn="pas">Net versé, après PAS</button>
+    <button type="button" id="rn-avant" data-rn="avant">Net avant impôt</button>
+  </div>
   <div class="list" id="list"></div>
   <p class="note" id="resNote"></p>
 </section>
@@ -939,25 +943,32 @@ function tousScenarios(inp, P, timing) {
   }
   function tableMensuelle(sc) {
     var a = sc.ans, keys = [], h = '<h4 class="sub">Montants versés chaque mois</h4>';
+    /* Net versé, comme le relevé France Travail, prélèvement à la source déduit des allocations */
+    var modePas = (state.fNet || 'pas') === 'pas', tauxPas = (state.inp.pasActuel || 0) / 100;
     var champs = [{ k: 'ent', b: 'entBrut' }, { k: 'asp', b: 'aspBrut' }, { k: 'are', b: 'areBrut' }, { k: 'arce', b: 'arceBrut' }];
     champs.forEach(function (c) { if (sc.mois.some(function (m) { return Math.abs(m[c.k]) >= 1 || Math.abs(m[c.b]) >= 1; })) keys.push(c.k); });
     [0, 1].forEach(function (y) {
-      var mm = sc.mois.slice(y * 12, y * 12 + 12), tb = 0, tn = 0;
-      h += '<div class="tbl"><table class="mens reel"><thead><tr><th>' + AN(y) + '</th><th>Brut par mois</th><th>Net par mois</th><th>Net sur l’année</th></tr></thead><tbody>';
+      var mm = sc.mois.slice(y * 12, y * 12 + 12), tb = 0, tn = 0, preleve = 0;
+      h += '<div class="tbl"><table class="mens reel"><thead><tr><th>' + AN(y) + '</th><th>Brut par mois</th><th>' + (modePas ? 'Net versé par mois' : 'Net par mois') + '</th><th>' + (modePas ? 'Versé sur l’année' : 'Net sur l’année') + '</th></tr></thead><tbody>';
       champs.forEach(function (c) {
         if (keys.indexOf(c.k) < 0) return;
         var s = SRC.filter(function (z) { return z.k === c.k; })[0];
-        var nets = mm.map(function (m) { return m[c.k]; }), bruts = mm.map(function (m) { return m[c.b]; });
+        var kPas = modePas && c.k !== 'ent' ? 1 - tauxPas : 1;
+        var nets = mm.map(function (m) { return m[c.k] * kPas; }), bruts = mm.map(function (m) { return m[c.b]; });
+        if (kPas < 1) preleve += mm.reduce(function (p, m) { return p + m[c.k] * tauxPas; }, 0);
         var totN = nets.reduce(function (p, q) { return p + q; }, 0), totB = bruts.reduce(function (p, q) { return p + q; }, 0);
         tb += totB; tn += totN;
         h += '<tr><td><i class="dot" style="background:' + s.c + '"></i>' + s.l + '</td><td>' + decrire(bruts) + '</td><td>' + decrire(nets) + '</td><td>' + eur(totN) + '</td></tr>';
       });
       h += '<tr class="tot"><td>Total</td><td>' + eur(tb) + '<small>brut sur l’année</small></td><td></td><td>' + eur(tn) + '</td></tr>';
-      h += '<tr><td>Impôt sur le revenu</td><td></td><td></td><td>' + eur(-a[y].ir) + '</td></tr>';
+      if (modePas) {
+        var reste = a[y].ir - preleve;
+        h += '<tr><td>' + (reste >= 0 ? 'Reste d’impôt à payer' : 'Impôt remboursé') + '<small>impôt de ' + eur(a[y].ir) + ', dont ' + eur(preleve) + ' déjà prélevés sur les allocations</small></td><td></td><td></td><td>' + eur(-reste) + '</td></tr>';
+      } else h += '<tr><td>Impôt sur le revenu</td><td></td><td></td><td>' + eur(-a[y].ir) + '</td></tr>';
       if (a[y].perVerse > 0) h += '<tr><td>Versement PER</td><td></td><td></td><td>' + eur(-a[y].perVerse) + '</td></tr>';
       h += '<tr class="tot"><td>Net après impôt' + (a[y].perVerse > 0 ? ' et PER' : '') + '</td><td></td><td></td><td>' + eur(a[y].dispo) + '</td></tr></tbody></table></div>';
     });
-    h += '<p class="note">Montants réellement versés, mois par mois, sans moyenne. Brut, avant cotisations et retenues. Net, ce qui arrive sur ton compte avant impôt. L’impôt sur le revenu est annuel.</p>';
+    h += '<p class="note">Montants réellement versés, mois par mois, sans moyenne. Brut, avant cotisations et retenues. ' + (modePas ? 'Net versé, ce qui arrive sur ton compte, allocations diminuées du prélèvement à la source de ' + pct(tauxPas) + ' comme sur ton relevé France Travail. Le revenu de l’entreprise n’a pas de prélèvement au démarrage, l’impôt restant est réglé l’année suivante.' : 'Net avant impôt sur le revenu, comme le Montant net social de ton relevé. L’impôt sur le revenu est annuel.') + '</p>';
     return { html: h, keys: keys };
   }
   function graphique(sc, keys) {
@@ -1109,6 +1120,7 @@ function tousScenarios(inp, P, timing) {
     $('moisBox').innerHTML = blocMois(mm);
     $('objectif').innerHTML = blocObjectif();
     $('avis').innerHTML = avis(list, csp ? other : null, tm, mm);
+    $('rn-pas').setAttribute('aria-pressed', (state.fNet || 'pas') === 'pas'); $('rn-avant').setAttribute('aria-pressed', state.fNet === 'avant');
     var max = Math.max.apply(null, list.map(function (x) { return Math.max(1, x.dispo); }));
     $('list').innerHTML = list.map(function (sc, i) {
       return '<details class="sc" id="sc-' + i + '"><summary><div class="top"><span class="t">' + STATUTS[sc.statut] + ' · ' + AIDES[sc.aide] + '</span><span class="v">' + eur(sc.dispo) + '</span></div>' +
@@ -1441,6 +1453,11 @@ function tousScenarios(inp, P, timing) {
 
   document.querySelectorAll('nav.tabs button').forEach(function (b) { b.addEventListener('click', function () { setView(b.dataset.v); }); });
   document.querySelectorAll('[data-sit]').forEach(function (b) { b.addEventListener('click', function () { state.inp.situation = b.dataset.sit; renderSituation(); save(); }); });
+  document.querySelectorAll('[data-rn]').forEach(function (b) { b.addEventListener('click', function () {
+    var ouverts = [].slice.call(document.querySelectorAll('details.sc[open]')).map(function (d) { return d.id; });
+    state.fNet = b.dataset.rn; renderResults(); save();
+    ouverts.forEach(function (id) { var d = document.getElementById(id); if (d) d.open = true; });
+  }); });
   document.querySelectorAll('[data-fn]').forEach(function (b) { b.addEventListener('click', function () { state.fNet = b.dataset.fn; renderFrise(); save(); }); });
   $('aDate').addEventListener('change', function () { state.inp.dateCreation = $('aDate').value; $('dateCreation').value = state.inp.dateCreation; renderAides(); save(); });
   $('aStatut').addEventListener('change', function () { state.aStatut = $('aStatut').value; renderAides(); save(); });
