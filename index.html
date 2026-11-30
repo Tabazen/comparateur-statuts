@@ -179,6 +179,8 @@ svg.chart .mark { stroke: var(--ink); stroke-dasharray: 3 3; stroke-width: 1; }
 .fa .fc { border-radius: 4px; text-align: center; padding: 8px 0; font-variant-numeric: tabular-nums; color: var(--surface); font-weight: 700; }
 .fa .fc.asp { background: var(--c-asp); } .fa .fc.are { background: var(--c-are); } .fa .fc.arce { background: var(--c-arce); }
 .fa .fc.none { background: var(--c-rest); color: var(--muted); font-weight: 400; }
+.fa .fc.ca { background: var(--accent-soft); color: var(--c-ent); border: 1px dashed var(--c-ent); padding: 5px 0; }
+.fa .fc small { display: block; font-size: 0.58rem; font-weight: 400; }
 .fkey { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.8rem; color: var(--muted); margin: 14px 0 6px; }
 .fkey i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 .k-jalon { background: var(--accent); }
@@ -706,7 +708,7 @@ function simuler(inp, P, statut, aide, timing) {
     a.entBrut += r.brut; a.div = (a.div || 0) + r.div; a.cfe = (a.cfe || 0) + cfeAn / 12; a.charges = (a.charges || 0) + chM;
     if (inp.holding && statut !== 'micro' && statut !== 'ei') a.holding = (a.holding || 0) + r.holding - (inp.holdingFrais || 0) / 12;
     if (aide === 'arce') { a.arceNet += aideM; a.arceBrut += arceB; } else { a.areNet += aideM; a.areBrut += J * allocJ; }
-    mois.push({ ent: r.cash, entBrut: r.brut, asp: 0, aspBrut: 0, are: aide === 'arce' ? 0 : aideM, areBrut: J * allocJ, arce: aide === 'arce' ? aideM : 0, arceBrut: arceB, jours: J });
+    mois.push({ ca: caM, ent: r.cash, entBrut: r.brut, asp: 0, aspBrut: 0, are: aide === 'arce' ? 0 : aideM, areBrut: J * allocJ, arce: aide === 'arce' ? aideM : 0, arceBrut: arceB, jours: J });
   }
   /* PER, déduction des versements (CGI art. 154 bis pour les non-salariés au réel, art. 163 quatervicies sinon) */
   var tnsReel = statut === 'ei' || statut === 'eurl' || (statut === 'sarl' && inp.part > 50);
@@ -1241,22 +1243,24 @@ function tousScenarios(inp, P, timing) {
       return '<div class="fm' + (tags.length ? ' k' : '') + '">' + tags.join('<br>') + '</div>';
     }).join('') + '<div class="fm"></div>';
     lignes.forEach(function (l) {
-      var cells = noms.map(function () { return { asp: 0, are: 0, arce: 0, ent: 0 }; }), tot = 0, ent = 0;
+      var cells = noms.map(function () { return { asp: 0, are: 0, arce: 0, ent: 0, ca: 0 }; }), tot = 0, ent = 0, caTot = 0;
       l.sc.mois.forEach(function (m, i) {
         var mid = new Date(auj.getFullYear(), auj.getMonth() + i, 15);
         if (mid.getFullYear() !== an) return;
-        var c = cells[mid.getMonth()]; c.asp += m.asp; c.are += m.are; c.arce += m.arce; c.ent += m.ent;
+        var c = cells[mid.getMonth()]; c.asp += m.asp; c.are += m.are; c.arce += m.arce; c.ent += m.ent; c.ca += (m.ca || 0);
       });
-      cells.forEach(function (c) { tot += c.asp + c.are + c.arce; ent += c.ent; });
+      cells.forEach(function (c) { tot += c.asp + c.are + c.arce; ent += c.ent; caTot += c.ca; });
       h += '<div class="fl">' + l.t + '</div>';
       cells.forEach(function (c) {
-        var v = c.asp + c.are + c.arce, cls = c.arce > 0 ? 'arce' : (c.asp > 0 ? 'asp' : (c.are > 0 ? 'are' : 'none'));
-        h += '<div class="fc ' + cls + '">' + (v > 0 ? Math.round(v).toLocaleString('fr-FR') : '0') + '</div>';
+        var v = c.asp + c.are + c.arce, cls = c.arce > 0 ? 'arce' : (c.asp > 0 ? 'asp' : (c.are > 0 ? 'are' : (c.ca > 0 ? 'ca' : 'none')));
+        /* Sans allocation, on affiche le chiffre d'affaires HT de l'entreprise pour ce mois */
+        var txt = v > 0 ? Math.round(v).toLocaleString('fr-FR') : (c.ca > 0 ? Math.round(c.ca).toLocaleString('fr-FR') + '<small>CA</small>' : '0');
+        h += '<div class="fc ' + cls + '">' + txt + '</div>';
       });
       /* Colonne des totaux de l'année, allocations puis total avec l'entreprise */
-      h += '<div class="ftot"><b>' + eur(tot) + '</b><small>allocations</small>' + (ent > 0 ? '<span>+ ' + eur(ent) + '<small>entreprise</small></span><b class="g">' + eur(tot + ent) + '</b><small>au total</small>' : '') + '</div>';
+      h += '<div class="ftot"><b>' + eur(tot) + '</b><small>allocations</small>' + (ent > 0 ? '<span>+ ' + eur(ent) + '<small>net de l’entreprise, pour ' + eur(caTot) + ' de CA</small></span><b class="g">' + eur(tot + ent) + '</b><small>au total</small>' : '') + '</div>';
     });
-    h += '</div></div><div class="legend"><span><i style="background:var(--c-asp)"></i>ASP</span><span><i style="background:var(--c-are)"></i>ARE</span><span><i style="background:var(--c-arce)"></i>ARCE, en capital</span><span><i style="background:var(--c-rest)"></i>aucune allocation</span></div>' +
+    h += '</div></div><div class="legend"><span><i style="background:var(--c-asp)"></i>ASP</span><span><i style="background:var(--c-are)"></i>ARE</span><span><i style="background:var(--c-arce)"></i>ARCE, en capital</span><span><i style="background:var(--c-ent)"></i>CA HT de l’entreprise, mois sans allocation</span><span><i style="background:var(--c-rest)"></i>ni allocation ni CA</span></div>' +
       '<p class="note" style="margin-top:6px">Montants nets en euros, mois civils de ' + an + '. Le meilleur statut est retenu pour chaque option. « Sans création » suppose que tu restes en CSP puis à l’ARE jusqu’à la fin des droits.</p>';
     $('faTitre').textContent = 'Allocations nettes mois par mois en ' + an;
     return h;
