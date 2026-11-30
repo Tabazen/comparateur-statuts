@@ -132,6 +132,11 @@ h4.sub { font-family: var(--font-display); font-size: 0.9rem; margin: 18px 0 8px
 .det > h4.sub:first-child { margin-top: 4px; }
 table.mens { font-size: 0.82rem; }
 table.mens td, table.mens th { padding: 6px 3px; }
+table.mens.reel { margin-bottom: 10px; }
+table.mens.reel td { vertical-align: top; }
+table.mens.reel small { display: block; font-size: 0.7rem; color: var(--muted); font-weight: 400; }
+table.mens.reel .vide { color: var(--muted); }
+table.mens.reel thead th:first-child { font-family: var(--font-display); font-size: 0.9rem; color: var(--ink); text-transform: none; letter-spacing: 0; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: baseline; }
 svg.chart { width: 100%; height: auto; display: block; }
 svg.chart .grid { stroke: var(--line); stroke-width: 1; }
@@ -292,8 +297,8 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--a
       <select id="typeAct"><option value="bnc">Formation et conseil (libérale, BNC)</option><option value="bic">Prestations commerciales (BIC services)</option></select>
     </div>
     <div class="row2">
-      <div class="field"><label for="ca1">CA année 1 (€)</label><input id="ca1" type="number" inputmode="numeric"></div>
-      <div class="field"><label for="ca2">CA année 2 (€)</label><input id="ca2" type="number" inputmode="numeric"></div>
+      <div class="field"><label for="ca1">CA des 12 premiers mois (€)</label><input id="ca1" type="number" inputmode="numeric"></div>
+      <div class="field"><label for="ca2">CA par an ensuite (€)</label><input id="ca2" type="number" inputmode="numeric"></div>
     </div>
     <div class="row2">
       <div class="field"><label for="netVoulu">Revenu net voulu par mois (€)</label><input id="netVoulu" type="number" inputmode="numeric" min="0"><span class="hint">Avant impôt sur le revenu, hors aides.</span></div>
@@ -334,7 +339,7 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--a
 
 <!-- RESULTATS -->
 <section class="view" id="v-resultats" hidden>
-  <h2>Résultats sur 24 mois</h2>
+  <h2 id="resTitre">Résultats</h2>
   <div class="seg timing" role="group" aria-label="Date de création" id="timingSeg">
     <button type="button" id="tm-now" data-tm="maintenant">Créer maintenant</button>
     <button type="button" id="tm-fin" data-tm="finCSP">Créer à la fin du CSP</button>
@@ -346,7 +351,7 @@ nav.tabs button[aria-current="page"] { color: var(--accent); background: var(--a
   <details class="avis" id="avisBox" open><summary>Mon avis sur la meilleure solution</summary><div id="avis"></div></details>
   <h3>Tous les scénarios</h3>
   <div class="list" id="list"></div>
-  <p class="note">Revenu disponible, ce qui te reste sur 24 mois après cotisations, impôt sur les sociétés, impôt sur le revenu et prélèvements sur dividendes, aides comprises. Les 24 mois partent d'aujourd'hui, donc créer à la fin du CSP décale aussi le chiffre d'affaires. Les cotisations sont calculées sur l'année, sans la régularisation décalée de l'Urssaf.</p>
+  <p class="note" id="resNote"></p>
 </section>
 
 <!-- ETAPES -->
@@ -798,7 +803,9 @@ function tousScenarios(inp, P, timing) {
   var NUM = ['aspJ', 'dureeDroits', 'areJ', 'joursDE', 'sjr', 'parts', 'autres', 'ca1', 'ca2', 'charges', 'remu', 'part', 'capital', 'besoin', 'apport', 'perAn', 'perPlafond', 'pasActuel', 'cfe', 'holdingFrais', 'netVoulu', 'tjm'];
   var CHK = ['couple', 'acre', 'vl', 'distrib', 'age55', 'holding'];
   function aujourdhui() { var d = new Date(); d.setHours(0, 0, 0, 0); return d; }
-  var derived = null;
+  var derived = null, refDate = new Date(new Date().getFullYear() + 1, 0, 1);
+  var AN = function (y) { return refDate.getFullYear() + y; };
+  var NOMS_MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
   var PMAP = { pAt: 'at' };
 
   function fill() {
@@ -840,11 +847,15 @@ function tousScenarios(inp, P, timing) {
     state.inp.cspDebut = $('cspDebut').value;
     state.inp.debutCA = $('debutCA').value;
     state.inp.ijmmbDebut = $('ijmmbDebut').value;
-    var t0 = aujourdhui(); state.inp.todayISO = t0.getFullYear() + '-' + String(t0.getMonth() + 1).padStart(2, '0') + '-' + String(t0.getDate()).padStart(2, '0');
+    /* La simulation couvre deux années civiles complètes, à partir du 1er janvier qui suit (ou de l'année en cours en janvier) */
+    var t0 = aujourdhui();
+    refDate = new Date(t0.getFullYear() + (t0.getMonth() === 0 ? 0 : 1), 0, 1);
+    state.inp.todayISO = refDate.getFullYear() + '-01-01';
     if (!(state.inp.dureeDroits > 0)) state.inp.dureeDroits = 18;
     Object.keys(PMAP).forEach(function (id) { var v = parseFloat($(id).value); state.P[PMAP[id]] = isFinite(v) ? v : DEFAULT_P[PMAP[id]]; });
     derived = deriveCSP(state.inp, aujourdhui());
-    state.inp.areJpost = derived.areJ; state.inp.moisCSP = derived.moisCSP; state.inp.joursSortie = derived.joursSortie; state.inp.restCSPj = derived.restCSP;
+    var dRef = deriveCSP(state.inp, refDate);
+    state.inp.areJpost = dRef.areJ; state.inp.moisCSP = dRef.moisCSP; state.inp.joursSortie = dRef.joursSortie; state.inp.restCSPj = dRef.restCSP;
   }
 
   function setView(v) {
@@ -875,27 +886,38 @@ function tousScenarios(inp, P, timing) {
   function legende(keys) {
     return '<div class="legend">' + SRC.filter(function (s) { return keys.indexOf(s.k) >= 0; }).map(function (s) { return '<span><i style="background:' + s.c + '"></i>' + s.l + '</span>'; }).join('') + '</div>';
   }
+  /* Décrit les montants réellement versés dans l'année, montant par mois et nombre de mois, sans moyenne */
+  function decrire(vals) {
+    var nz = [];
+    vals.forEach(function (v, i) { if (Math.abs(v) >= 1) nz.push({ v: v, i: i }); });
+    if (!nz.length) return '<span class="vide">aucun</span>';
+    var periode = nz.length === 1 ? 'en ' + NOMS_MOIS[nz[0].i] : (NOMS_MOIS[nz[0].i] + ' à ' + NOMS_MOIS[nz[nz.length - 1].i]);
+    var min = Math.min.apply(null, nz.map(function (x) { return x.v; })), max = Math.max.apply(null, nz.map(function (x) { return x.v; }));
+    if (nz.length <= 2 && (nz.length === 1 || nz[1].i - nz[0].i > 1)) return nz.map(function (x) { return eur(x.v) + ' en ' + NOMS_MOIS[x.i]; }).join('<br>');
+    if (max - min <= Math.max(2, 0.01 * max)) return eur(max) + ' × ' + nz.length + ' mois<small>' + periode + '</small>';
+    return 'de ' + eur(min) + ' à ' + eur(max) + '<small>' + nz.length + ' mois, ' + periode + '</small>';
+  }
   function tableMensuelle(sc) {
-    var a = sc.ans, keys = [];
-    var lignes = [
-      { k: 'ent', b: [a[0].entBrut, a[1].entBrut], n: [a[0].cash, a[1].cash] },
-      { k: 'asp', b: [a[0].aspBrut, a[1].aspBrut], n: [a[0].aspNet, a[1].aspNet] },
-      { k: 'are', b: [a[0].areBrut, a[1].areBrut], n: [a[0].areNet, a[1].areNet] },
-      { k: 'arce', b: [a[0].arceBrut, a[1].arceBrut], n: [a[0].arceNet, a[1].arceNet] }
-    ].filter(function (x) { return Math.abs(x.b[0]) + Math.abs(x.b[1]) + Math.abs(x.n[0]) + Math.abs(x.n[1]) > 0.5; });
-    var tb = [0, 0], tn = [0, 0];
-    var h = '<h4 class="sub">Revenu mensuel moyen</h4><div class="tbl"><table class="mens"><thead><tr><th>Source</th><th>A1 brut</th><th>A1 net</th><th>A2 brut</th><th>A2 net</th></tr></thead><tbody>';
-    lignes.forEach(function (x) {
-      keys.push(x.k);
-      var s = SRC.filter(function (y) { return y.k === x.k; })[0];
-      tb[0] += x.b[0]; tb[1] += x.b[1]; tn[0] += x.n[0]; tn[1] += x.n[1];
-      h += '<tr><td><i class="dot" style="background:' + s.c + '"></i>' + s.l + '</td><td>' + eur(x.b[0] / 12) + '</td><td>' + eur(x.n[0] / 12) + '</td><td>' + eur(x.b[1] / 12) + '</td><td>' + eur(x.n[1] / 12) + '</td></tr>';
+    var a = sc.ans, keys = [], h = '<h4 class="sub">Montants versés chaque mois</h4>';
+    var champs = [{ k: 'ent', b: 'entBrut' }, { k: 'asp', b: 'aspBrut' }, { k: 'are', b: 'areBrut' }, { k: 'arce', b: 'arceBrut' }];
+    champs.forEach(function (c) { if (sc.mois.some(function (m) { return Math.abs(m[c.k]) >= 1 || Math.abs(m[c.b]) >= 1; })) keys.push(c.k); });
+    [0, 1].forEach(function (y) {
+      var mm = sc.mois.slice(y * 12, y * 12 + 12), tb = 0, tn = 0;
+      h += '<div class="tbl"><table class="mens reel"><thead><tr><th>' + AN(y) + '</th><th>Brut par mois</th><th>Net par mois</th><th>Net sur l’année</th></tr></thead><tbody>';
+      champs.forEach(function (c) {
+        if (keys.indexOf(c.k) < 0) return;
+        var s = SRC.filter(function (z) { return z.k === c.k; })[0];
+        var nets = mm.map(function (m) { return m[c.k]; }), bruts = mm.map(function (m) { return m[c.b]; });
+        var totN = nets.reduce(function (p, q) { return p + q; }, 0), totB = bruts.reduce(function (p, q) { return p + q; }, 0);
+        tb += totB; tn += totN;
+        h += '<tr><td><i class="dot" style="background:' + s.c + '"></i>' + s.l + '</td><td>' + decrire(bruts) + '</td><td>' + decrire(nets) + '</td><td>' + eur(totN) + '</td></tr>';
+      });
+      h += '<tr class="tot"><td>Total</td><td>' + eur(tb) + '<small>brut sur l’année</small></td><td></td><td>' + eur(tn) + '</td></tr>';
+      h += '<tr><td>Impôt sur le revenu</td><td></td><td></td><td>' + eur(-a[y].ir) + '</td></tr>';
+      if (a[y].perVerse > 0) h += '<tr><td>Versement PER</td><td></td><td></td><td>' + eur(-a[y].perVerse) + '</td></tr>';
+      h += '<tr class="tot"><td>Net après impôt' + (a[y].perVerse > 0 ? ' et PER' : '') + '</td><td></td><td></td><td>' + eur(a[y].dispo) + '</td></tr></tbody></table></div>';
     });
-    h += '<tr class="tot"><td>Total</td><td>' + eur(tb[0] / 12) + '</td><td>' + eur(tn[0] / 12) + '</td><td>' + eur(tb[1] / 12) + '</td><td>' + eur(tn[1] / 12) + '</td></tr>';
-    h += '<tr><td>Impôt (PAS)</td><td></td><td>' + eur(-a[0].ir / 12) + '</td><td></td><td>' + eur(-a[1].ir / 12) + '</td></tr>';
-    if (a[0].perVerse > 0) h += '<tr><td>Versement PER</td><td></td><td>' + eur(-a[0].perVerse / 12) + '</td><td></td><td>' + eur(-a[1].perVerse / 12) + '</td></tr>';
-    h += '<tr class="tot"><td>Net après impôt' + (a[0].perVerse > 0 ? ' et PER' : '') + '</td><td></td><td>' + eur(a[0].dispo / 12) + '</td><td></td><td>' + eur(a[1].dispo / 12) + '</td></tr></tbody></table></div>';
-    h += '<p class="note">Brut, avant cotisations et retenues. Net, ce qui arrive sur ton compte avant impôt. Moyenne sur les 12 mois de chaque année' + (sc.aide === 'arce' ? ', l’ARCE étant versée en deux fois et lissée ici.' : '.') + '</p>';
+    h += '<p class="note">Montants réellement versés, mois par mois, sans moyenne. Brut, avant cotisations et retenues. Net, ce qui arrive sur ton compte avant impôt. L’impôt sur le revenu est annuel.</p>';
     return { html: h, keys: keys };
   }
   function graphique(sc, keys) {
@@ -903,7 +925,7 @@ function tousScenarios(inp, P, timing) {
     var tot = sc.mois.map(function (m) { return m.ent + m.asp + m.are + m.arce; });
     var max = Math.max.apply(null, tot.concat([1])), step = max > 8000 ? 2000 : max > 4000 ? 1000 : 500, top = Math.ceil(max * 1.15 / step) * step;
     var y = function (v) { return pt + (H - pt - pb) * (1 - v / top); };
-    var s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Revenu net par mois sur 24 mois">';
+    var s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Revenu net par mois en ' + AN(0) + ' et ' + AN(1) + '">';
     for (var g = 0; g <= top; g += step) s += '<line x1="' + pl + '" x2="' + (W - 2) + '" y1="' + y(g) + '" y2="' + y(g) + '" class="grid"/><text x="' + (pl - 4) + '" y="' + (y(g) + 3) + '" class="ax" text-anchor="end">' + (g / 1000).toLocaleString('fr-FR') + ' k€</text>';
     sc.mois.forEach(function (m, i) {
       var x = pl + 2 + i * bw, acc = 0, detailTxt = [];
@@ -922,7 +944,8 @@ function tousScenarios(inp, P, timing) {
       }
       s += '<title>Mois ' + (i + 1) + ', ' + eur(acc) + ' nets. ' + detailTxt.join(', ') + '</title></g>';
     });
-    for (var mm = 1; mm <= n; mm += (mm === 1 ? 2 : 3)) s += '<text x="' + (pl + 2 + (mm - 0.5) * bw).toFixed(1) + '" y="' + (H - 6) + '" class="ax" text-anchor="middle">M' + mm + '</text>';
+    for (var mm = 1; mm <= n; mm += 3) { var dl = new Date(refDate.getFullYear(), mm - 1, 1); s += '<text x="' + (pl + 2 + (mm - 0.5) * bw).toFixed(1) + '" y="' + (H - 6) + '" class="ax" text-anchor="middle">' + NOMS_MOIS[dl.getMonth()].replace('.', '') + ' ' + String(dl.getFullYear()).slice(2) + '</text>'; }
+    s += '<line x1="' + (pl + 2 + 12 * bw).toFixed(1) + '" x2="' + (pl + 2 + 12 * bw).toFixed(1) + '" y1="' + pt + '" y2="' + (H - pb) + '" class="grid" style="stroke-dasharray:2 2"/>';
     if (sc.avant > 0) { var xc = pl + 2 + sc.avant * bw; s += '<line x1="' + xc + '" x2="' + xc + '" y1="' + pt + '" y2="' + (H - pb) + '" class="mark"/><text x="' + (xc + 3) + '" y="' + (pt + 9) + '" class="ax">Création</text>'; }
     return '<h4 class="sub">Revenu net mois par mois</h4>' + s + '</svg>' + legende(keys);
   }
@@ -938,9 +961,9 @@ function tousScenarios(inp, P, timing) {
     if (sc.aide === 'arce') plafond = creation;
     else {
       var cible = Math.floor(0.6 * sc.jours), cumul = 0;
-      for (var i = 0; i < sc.mois.length; i++) { cumul += sc.mois[i].jours; if (cible > 0 && cumul >= cible) { plafond = plusMois(auj, i + 1); break; } }
+      for (var i = 0; i < sc.mois.length; i++) { cumul += sc.mois[i].jours; if (cible > 0 && cumul >= cible && i >= sc.avant) { plafond = new Date(refDate.getFullYear(), refDate.getMonth() + i + 1, 0); break; } }
     }
-    return { aujourdhui: auj, depart: csp && d ? new Date(state.inp.cspDebut + 'T00:00:00') : null, creation: creation, plafond: plafond,
+    return { aujourdhui: auj, ref: refDate, depart: csp && d ? new Date(state.inp.cspDebut + 'T00:00:00') : null, creation: creation, plafond: plafond,
       finCSP: csp && d ? d.finCSP : null, decheance: csp && d ? d.decheance : null };
   }
   function jauge(sc) {
@@ -955,7 +978,7 @@ function tousScenarios(inp, P, timing) {
     var cap = (sc.joursAvant + sc.joursCSP + 0.6 * sc.jours) / T * 100;
     var dates = datesScenario(sc), pts = [];
     if (dates.depart && sc.joursAvant > 0) pts.push({ x: 0, l: 'Départ', d: dates.depart });
-    pts.push({ x: 100 * sc.joursAvant / T, l: 'Aujourd’hui', d: dates.aujourdhui });
+    pts.push({ x: 100 * sc.joursAvant / T, l: 'Début ' + AN(0), d: dates.ref });
     if (sc.joursCSP > 0) pts.push({ x: 100 * (sc.joursAvant + sc.joursCSP) / T, l: 'Création', d: dates.creation });
     pts.push({ x: Math.min(100, cap), l: 'Plafond 60 %', d: dates.plafond, txt: dates.plafond ? null : 'non atteint' });
     pts.sort(function (p, q) { return p.x - q.x; });
@@ -977,7 +1000,7 @@ function tousScenarios(inp, P, timing) {
     if (t('aspNet') > 0) li.push('<li><b>ASP, ' + eur(t('aspNet')) + ' nets.</b> Allocation du CSP versée jusqu’à la création, à 75 % de ton salaire journalier, moins la retraite complémentaire, la CSG et la CRDS.</li>');
     if (sc.aide === 'maintien') li.push('<li><b>ARE maintenue, ' + eur(t('areNet')) + ' nets pour ' + sc.joursPayes + ' jours.</b> Chaque mois, France Travail retire de ton ARE 70 % de tes revenus d’activité et paie le nombre de jours qui reste. Le versement s’arrête quand 60 % des droits restants à la création sont consommés. Les 40 % restants se reprennent si l’entreprise cesse. Si elle continue, seule la commission paritaire régionale (IPR) peut les accorder, à titre exceptionnel, si tu n’as tiré aucun revenu de l’activité, dividendes compris, avec une demande dans les 6 mois après le plafond.</li>');
     else li.push('<li><b>ARCE, ' + eur(t('arceNet')) + ' nets.</b> 60 % des droits restants à la création moins 3 % pour la retraite complémentaire, versés moitié au démarrage (ou à l’ouverture des droits ARE si elle est plus tardive) et moitié 6 mois après, si l’activité continue et sans CDI à temps plein. Les 40 % restants ne sont pas perdus, mais depuis le 1er avril 2025 ils ne peuvent être repris que si l’entreprise cesse (mise en sommeil comprise), après un délai égal au nombre de jours que représente le second versement. Tant que l’entreprise existe, même si tu perds un autre emploi, pas de reprise, et pas de recours à la commission (réservé au maintien de l’ARE). ACRE obligatoire, et impossible une fois le maintien de l’ARE commencé.</li>');
-    return '<h4 class="sub">Aides reçues sur 24 mois</h4><ul class="aidlist">' + li.join('') + '</ul>';
+    return '<h4 class="sub">Aides reçues en ' + AN(0) + ' et ' + AN(1) + '</h4><ul class="aidlist">' + li.join('') + '</ul>';
   }
 
   function detail(sc) {
@@ -997,17 +1020,17 @@ function tousScenarios(inp, P, timing) {
     ].filter(function (r) { return Math.abs(r[1]) + Math.abs(r[2]) > 0.5; });
     var tm = tableMensuelle(sc);
     var h = '<div class="det">' + tm.html + graphique(sc, tm.keys) + jauge(sc) + aidesExpliquees(sc) +
-      '<h4 class="sub">Bilan annuel</h4><div class="tbl"><table><thead><tr><th>Montant</th><th>Année 1</th><th>Année 2</th></tr></thead><tbody>';
+      '<h4 class="sub">Bilan annuel</h4><div class="tbl"><table><thead><tr><th>Montant</th><th>' + AN(0) + '</th><th>' + AN(1) + '</th></tr></thead><tbody>';
     rows.forEach(function (r) { h += '<tr><td>' + r[0] + '</td><td>' + eur(r[1]) + '</td><td>' + eur(r[2]) + '</td></tr>'; });
     h += '<tr class="tot"><td>Revenu disponible</td><td>' + eur(a[0].dispo) + '</td><td>' + eur(a[1].dispo) + '</td></tr></tbody></table></div>';
     h += '<div class="kv">' +
-      '<div><b>' + pct(a[0].tmi, 0) + ' puis ' + pct(a[1].tmi, 0) + '</b><span>TMI année 1 puis année 2</span></div>' +
+      '<div><b>' + pct(a[0].tmi, 0) + ' puis ' + pct(a[1].tmi, 0) + '</b><span>TMI ' + AN(0) + ' puis ' + AN(1) + '</span></div>' +
       '<div><b>' + pct(a[0].pas) + ' puis ' + pct(a[1].pas) + '</b><span>Taux de PAS à prévoir, contre ' + pct((state.inp.pasActuel || 0) / 100) + ' aujourd’hui</span></div>' +
       '<div><b>' + eur(a[0].pasPreleve) + ' puis ' + eur(a[1].pasPreleve) + '</b><span>Prélevé au taux actuel sur les allocations' + (sc.statut === 'sasu' || sc.statut === 'sas' ? ' et le salaire' : '') + '</span></div>' +
       '<div><b class="' + (a[0].solde + a[1].solde > 0 ? 'neg' : 'pos') + '">' + eur(a[0].solde) + ' puis ' + eur(a[1].solde) + '</b><span>' + (a[0].solde + a[1].solde > 0 ? 'Solde à payer en septembre de l’année suivante' : 'Trop-perçu remboursé l’année suivante') + '</span></div>' +
       (a[0].perVerse > 0 ? '<div><b>' + eur(a[0].perEco) + ' puis ' + eur(a[1].perEco) + '</b><span>Économie d’impôt PER, pour ' + eur(a[0].perDeduit) + ' puis ' + eur(a[1].perDeduit) + ' déduits</span></div>' +
         '<div><b>' + eur(a[0].perPlafond) + ' puis ' + eur(a[1].perPlafond) + '</b><span>Plafond de déduction PER' + (sc.statut === 'ei' || sc.statut === 'eurl' || (sc.statut === 'sarl' && state.inp.part > 50) ? ' (non-salarié au réel)' : '') + '</span></div>' : '') +
-      (sc.holdingCash ? '<div><b>' + eur(sc.holdingCash) + '</b><span>Trésorerie gardée dans la holding sur 24 mois, après IS et frais. Imposée à 31,4 % si tu te la verses</span></div>' : '') +
+      (sc.holdingCash ? '<div><b>' + eur(sc.holdingCash) + '</b><span>Trésorerie gardée dans la holding fin ' + AN(1) + ', après IS et frais. Imposée à 31,4 % si tu te la verses</span></div>' : '') +
       '<div><b>' + eur(sc.capital) + '</b><span>Droits ARE restants à la création (' + sc.jours + ' jours)</span></div>' +
       '<div><b>' + eur(sc.aide === 'arce' ? sc.capital * REG.arceNet : sc.verse) + '</b><span>' + (sc.aide === 'arce' ? 'ARCE en 2 versements, après la retenue de 3 %' : 'ARE brute versée pendant l’activité') + '</span></div>' +
       '</div>';
@@ -1038,7 +1061,10 @@ function tousScenarios(inp, P, timing) {
     } else $('delta').textContent = '';
     var b = list[0];
     $('best').innerHTML = '<div class="best"><div class="lbl">Meilleur scénario</div><div class="name">' + STATUTS[b.statut] + ' avec ' + AIDES[b.aide] + '</div>' +
-      '<div class="big">' + eur(b.dispo) + '</div><div class="sub">soit ' + eur(b.dispo / 24) + ' par mois en moyenne sur 24 mois</div></div>';
+      '<div class="big">' + eur(b.dispo) + '</div><div class="sub">sur ' + AN(0) + ' et ' + AN(1) + ', dont ' + eur(b.ans[0].dispo) + ' en ' + AN(0) + ' et ' + eur(b.ans[1].dispo) + ' en ' + AN(1) + '</div></div>';
+    $('resTitre').textContent = 'Résultats ' + AN(0) + ' et ' + AN(1);
+    $('tm-now').textContent = 'Créer le 1er janvier ' + AN(0);
+    $('resNote').textContent = 'Revenu disponible, ce qui te reste de janvier ' + AN(0) + ' à décembre ' + AN(1) + ' après cotisations, impôt sur les sociétés, impôt sur le revenu et prélèvements sur dividendes, aides comprises. Créer à la fin du CSP décale aussi le chiffre d’affaires. Les cotisations sont calculées sur l’année, sans la régularisation décalée de l’Urssaf.';
     var mm = calcMeilleurMois();
     $('moisBox').innerHTML = blocMois(mm);
     $('objectif').innerHTML = blocObjectif();
@@ -1091,7 +1117,7 @@ function tousScenarios(inp, P, timing) {
     var max = Math.max.apply(null, mm.res.map(function (x) { return Math.max(1, x.sc.dispo); }));
     var min = Math.min.apply(null, mm.res.map(function (x) { return x.sc.dispo; }));
     var h = '<div class="moisbest"><div class="lbl">Meilleur mois pour créer</div><div class="name">' + dlong(mm.best.date) + '</div>' +
-      '<div class="sub">' + STATUTS[mm.best.sc.statut] + ' avec ' + AIDES[mm.best.sc.aide] + ', ' + eur(mm.best.sc.dispo) + ' sur 24 mois</div></div><div class="mlist">';
+      '<div class="sub">' + STATUTS[mm.best.sc.statut] + ' avec ' + AIDES[mm.best.sc.aide] + ', ' + eur(mm.best.sc.dispo) + ' sur ' + AN(0) + ' et ' + AN(1) + '</div></div><div class="mlist">';
     mm.res.forEach(function (x) {
       var w = max > min ? 15 + 85 * (x.sc.dispo - min) / (max - min) : 100;
       var tags = [];
@@ -1101,7 +1127,7 @@ function tousScenarios(inp, P, timing) {
       h += '<div class="mrow' + (x === mm.best ? ' best' : '') + (x.ok ? '' : ' off') + '"><span class="ml">' + x.date.toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' }) + '</span><span class="mb"><i style="width:' + w.toFixed(1) + '%"></i></span><span class="mv">' + eur(x.sc.dispo) + '</span>' +
         (tags.length ? '<span class="mt">' + tags.join(', ') + '</span>' : '') + '</div>';
     });
-    return h + '</div><p class="note" style="margin-top:6px">Chaque mois est simulé avec tous les statuts et les deux aides, sur 24 mois à partir d’aujourd’hui. Le chiffre d’affaires démarre à la création' + (state.inp.debutCA ? ' ou à la date de tes premiers contrats si elle est plus tardive' : '') + '. La CFE suit l’année civile et l’ACRE de la micro-entreprise court jusqu’à la fin du 3e trimestre qui suit le début d’activité.</p>';
+    return h + '</div><p class="note" style="margin-top:6px">Chaque mois est simulé avec tous les statuts et les deux aides, de janvier ' + AN(0) + ' à décembre ' + AN(1) + '. Le chiffre d’affaires démarre à la création' + (state.inp.debutCA ? ' ou à la date de tes premiers contrats si elle est plus tardive' : '') + '. La CFE suit l’année civile et l’ACRE de la micro-entreprise court jusqu’à la fin du 3e trimestre qui suit le début d’activité.</p>';
   }
 
   /* Avis construit à partir des scénarios simulés et des règles vérifiées */
@@ -1114,11 +1140,11 @@ function tousScenarios(inp, P, timing) {
     // 1. Statut
     var ecartStatut = micro.dispo - soc.dispo;
     if (ecartStatut >= -0.03 * Math.abs(soc.dispo)) {
-      pts.push('<li><b>Statut, la micro-entreprise pour démarrer.</b> ' + (ecartStatut >= 0 ? 'Elle arrive devant le meilleur statut en société (' + STATUTS[soc.statut] + ') de ' + eur(ecartStatut) + ' sur 24 mois.' : 'Elle n’est qu’à ' + eur(-ecartStatut) + ' du meilleur statut en société (' + STATUTS[soc.statut] + ') sur 24 mois.') +
+      pts.push('<li><b>Statut, la micro-entreprise pour démarrer.</b> ' + (ecartStatut >= 0 ? 'Elle arrive devant le meilleur statut en société (' + STATUTS[soc.statut] + ') de ' + eur(ecartStatut) + ' sur ' + AN(0) + ' et ' + AN(1) + '.' : 'Elle n’est qu’à ' + eur(-ecartStatut) + ' du meilleur statut en société (' + STATUTS[soc.statut] + ') sur ' + AN(0) + ' et ' + AN(1) + '.') +
         ' Avec peu de charges, comme pour de la formation et du conseil, c’est aussi le statut le plus simple à tenir, sans bilan ni expert-comptable obligatoire, et la création est gratuite.' +
         (caMax > seuil ? ' Ton chiffre d’affaires approche le plafond de 83 600 €, prévois le passage en EURL ou en SASU dès qu’il s’y installe durablement.' : '') + '</li>');
     } else {
-      pts.push('<li><b>Statut, ' + STATUTS[soc.statut] + '.</b> Il rapporte ' + eur(-ecartStatut) + ' de plus que la micro-entreprise sur 24 mois, un écart qui justifie le coût d’un expert-comptable (environ 1 500 à 2 500 € par an, non compté ici).</li>');
+      pts.push('<li><b>Statut, ' + STATUTS[soc.statut] + '.</b> Il rapporte ' + eur(-ecartStatut) + ' de plus que la micro-entreprise sur ' + AN(0) + ' et ' + AN(1) + ', un écart qui justifie le coût d’un expert-comptable (environ 1 500 à 2 500 € par an, non compté ici).</li>');
     }
     // 2. Aide
     var ref = ecartStatut >= -0.03 * Math.abs(soc.dispo) ? 'micro' : soc.statut;
@@ -1151,14 +1177,14 @@ function tousScenarios(inp, P, timing) {
       'Elle devient pertinente quand tu laisses durablement plus de 30 000 à 40 000 € de bénéfice par an dans l’entreprise, pour investir, diversifier ou préparer une cession.</li>');
     // Prélèvement à la source
     var s1 = b.ans[0].solde, s2 = b.ans[1].solde, pa = (inp.pasActuel || 0) / 100;
-    pts.push('<li><b>Prélèvement à la source.</b> Ton taux actuel est de ' + pct(pa) + '. Dans ce scénario, le taux à prévoir est de ' + pct(b.ans[0].pas) + ' l’année 1 puis ' + pct(b.ans[1].pas) + ' l’année 2. ' +
+    pts.push('<li><b>Prélèvement à la source.</b> Ton taux actuel est de ' + pct(pa) + '. Dans ce scénario, le taux à prévoir est de ' + pct(b.ans[0].pas) + ' en ' + AN(0) + ' puis ' + pct(b.ans[1].pas) + ' en ' + AN(1) + '. ' +
       (s1 + s2 > 500 ? 'Sans changement, il te resterait environ ' + eur(Math.max(0, s1)) + ' puis ' + eur(Math.max(0, s2)) + ' à payer l’année suivante, car les revenus d’indépendant n’ont pas d’acompte au démarrage. Dès la création, déclare ton activité sur impots.gouv pour ouvrir des acomptes ou actualise ton taux, plutôt que de recevoir un solde en septembre.' :
         (s1 + s2 < -500 ? 'Ton taux actuel est trop élevé pour ce scénario, tu avancerais environ ' + eur(-(s1 + s2)) + ' remboursés l’année suivante. Tu peux demander à baisser ton taux sur impots.gouv si l’écart dépasse 10 % et 200 €.' :
           'Ton taux actuel couvre à peu près l’impôt de ce scénario.')) + '</li>');
     // PER, effet fiscal seulement
     var t1 = b.ans[0].tmiSansPer, t2 = b.ans[1].tmiSansPer, eco = b.ans[0].perEco + b.ans[1].perEco;
-    pts.push('<li><b>Épargne retraite (PER), effet fiscal.</b> Avec une TMI de ' + pct(t1, 0) + ' l’année 1 puis ' + pct(t2, 0) + ' l’année 2, chaque 1 000 € versés et déduits réduisent l’impôt d’environ ' + eur(1000 * t1) + ' puis ' + eur(1000 * t2) + ', dans la limite du plafond de déduction.' +
-      (inp.perAn > 0 ? ' Avec ' + eur(inp.perAn) + ' versés par an, l’économie atteint ' + eur(eco) + ' sur 24 mois dans ce scénario.' : '') +
+    pts.push('<li><b>Épargne retraite (PER), effet fiscal.</b> Avec une TMI de ' + pct(t1, 0) + ' en ' + AN(0) + ' puis ' + pct(t2, 0) + ' en ' + AN(1) + ', chaque 1 000 € versés et déduits réduisent l’impôt d’environ ' + eur(1000 * t1) + ' puis ' + eur(1000 * t2) + ', dans la limite du plafond de déduction.' +
+      (inp.perAn > 0 ? ' Avec ' + eur(inp.perAn) + ' versés par an, l’économie atteint ' + eur(eco) + ' sur ' + AN(0) + ' et ' + AN(1) + ' dans ce scénario.' : '') +
       (Math.max(t1, t2) <= 0.11 ? ' À ce niveau d’imposition, l’avantage est faible, d’autant que les sommes déduites seront imposées à la sortie, souvent à un taux comparable. Il devient nettement plus intéressant à partir d’une TMI de 30 %.' : '') +
       (b.statut === 'micro' && inp.vl ? ' Avec le versement libératoire, la déduction ne joue que sur tes autres revenus imposables.' : '') +
       ' Je ne suis pas conseiller en investissement, ce point ne porte que sur le calcul de l’impôt.</li>');
@@ -1170,7 +1196,7 @@ function tousScenarios(inp, P, timing) {
 
   /* Frise annuelle des allocations nettes, trois options comparées mois par mois */
   function friseAnnee(dateISO, aide, mmF) {
-    var inp = state.inp, P = state.P, auj = aujourdhui(), an = auj.getFullYear() + 1;
+    var inp = state.inp, P = state.P, auj = refDate, an = AN(0);
     var bestAide = function (timing) { return tousScenarios(inp, P, timing).filter(function (x) { return x.aide === aide; })[0]; };
     var lignes = [
       { t: 'Sans création', sc: simuler(inp, P, 'micro', 'maintien', 60) },
@@ -1189,7 +1215,7 @@ function tousScenarios(inp, P, timing) {
     lignes.forEach(function (l) {
       var cells = noms.map(function () { return { asp: 0, are: 0, arce: 0, ent: 0 }; }), tot = 0, ent = 0;
       l.sc.mois.forEach(function (m, i) {
-        var mid = new Date(auj.getFullYear(), auj.getMonth() + i, auj.getDate() + 15);
+        var mid = new Date(auj.getFullYear(), auj.getMonth() + i, 15);
         if (mid.getFullYear() !== an) return;
         var c = cells[mid.getMonth()]; c.asp += m.asp; c.are += m.are; c.arce += m.arce; c.ent += m.ent;
       });
