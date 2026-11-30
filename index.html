@@ -874,6 +874,9 @@ function tousScenarios(inp, P, timing) {
     CHK.forEach(function (k) { state.inp[k] = $(k).checked; });
     state.inp.typeAct = $('typeAct').value;
     state.inp.csgAlloc = $('csgAlloc').value;
+    /* L'ARCE est soumise à la CSG et à la CRDS (francetravail.fr), au même taux que tes allocations */
+    var txA = CSG_ALLOC[state.inp.csgAlloc] != null ? CSG_ALLOC[state.inp.csgAlloc] : CSG_ALLOC.normal;
+    REG.arceNet = 0.60 * (0.97 - txA * 0.9825);
     state.inp.cspDebut = $('cspDebut').value;
     state.inp.debutCA = $('debutCA').value;
     state.inp.ijmmbDebut = $('ijmmbDebut').value;
@@ -1062,7 +1065,7 @@ function tousScenarios(inp, P, timing) {
         '<div><b>' + eur(a[0].perPlafond) + ' puis ' + eur(a[1].perPlafond) + '</b><span>Plafond de déduction PER' + (sc.statut === 'ei' || sc.statut === 'eurl' || (sc.statut === 'sarl' && state.inp.part > 50) ? ' (non-salarié au réel)' : '') + '</span></div>' : '') +
       (sc.holdingCash ? '<div><b>' + eur(sc.holdingCash) + '</b><span>Trésorerie gardée dans la holding fin ' + AN(1) + ', après IS et frais. Imposée à 31,4 % si tu te la verses</span></div>' : '') +
       '<div><b>' + eur(sc.capital) + '</b><span>Droits ARE restants à la création (' + sc.jours + ' jours)</span></div>' +
-      '<div><b>' + eur(sc.aide === 'arce' ? sc.capital * REG.arceNet : sc.verse) + '</b><span>' + (sc.aide === 'arce' ? 'ARCE en 2 versements, après la retenue de 3 %' : 'ARE brute versée pendant l’activité') + '</span></div>' +
+      '<div><b>' + eur(sc.aide === 'arce' ? sc.capital * REG.arceNet : sc.verse) + '</b><span>' + (sc.aide === 'arce' ? 'ARCE nette en 2 versements, après retraite de 3 %' + (state.inp.csgAlloc === 'exo' ? '' : ', CSG et CRDS') : 'ARE brute versée pendant l’activité') + '</span></div>' +
       '</div>';
     if (sc.alerts.length) h += '<ul class="alerts">' + sc.alerts.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>';
     return h + '</div>';
@@ -1299,14 +1302,17 @@ function tousScenarios(inp, P, timing) {
       if (cr > D.finCSP) {
         add(D.finCSP, 'Fin du CSP', 'Dernier jour d’ASP.', 'jalon', 'France Travail');
         add(plusJours(D.finCSP, 1), 'Passer à l’ARE', 'Inscription comme demandeur d’emploi, procédure simplifiée.', 'demarche', 'France Travail');
-      } else add(cr, 'Fin du CSP à l’immatriculation', 'Le CSP et l’ASP s’arrêtent définitivement, les droits restants passent en ARE.', 'jalon', 'France Travail');
+      } else {
+        add(plusJours(cr, -1), 'Sortir du CSP et t’inscrire comme demandeur d’emploi', 'L’ARCE exige une création au plus tôt à la date d’inscription comme demandeur d’emploi. Fais valider l’ordre exact avec ton conseiller (fin du CSP, inscription, puis immatriculation).', 'limite', 'France Travail');
+        add(cr, 'Fin du CSP à l’immatriculation', 'Le CSP et l’ASP s’arrêtent définitivement, les droits restants passent en ARE, base de calcul de l’ARCE.', 'jalon', 'France Travail');
+      }
     }
     add(cr, 'Immatriculation en ' + STATUTS[sc.statut], 'Sur le guichet unique de l’INPI. Garde l’extrait ou le Kbis pour France Travail.', 'jalon', 'Création');
     add(cr, 'Choisir entre ARCE et maintien de l’ARE', 'Choix définitif. L’ARCE n’est plus possible une fois le maintien commencé.', 'limite', 'France Travail');
     add(plusJours(cr, 60), 'Date limite de demande d’ACRE', 'À l’Urssaf, dans les 60 jours après le début d’activité. Sans ACRE, pas d’ARCE.', 'limite', 'Urssaf');
     if (aide === 'arce') {
       add(cr, 'Demander l’ARCE', 'À France Travail, avec le justificatif d’immatriculation et l’attestation d’ACRE.', 'demarche', 'France Travail');
-      add(cr, 'Premier versement de l’ARCE', eur(sc.capital * REG.arceNet / 2) + ', au début de l’activité ou à l’ouverture des droits ARE si elle est plus tardive.', 'jalon', 'France Travail');
+      add(cr, 'Premier versement de l’ARCE', eur(sc.capital * REG.arceNet / 2) + ', à la date où toutes les conditions sont réunies (inscription, création, ACRE obtenue), après d’éventuels différés. Il peut donc arriver quelques semaines après la création.', 'jalon', 'France Travail');
       add(plusMois(cr, 6), 'Second versement de l’ARCE', eur(sc.capital * REG.arceNet / 2) + ', sur attestation que l’activité continue et sans CDI à temps plein.', 'jalon', 'France Travail');
     } else {
       add(cr, 'Déclarer chaque mois tes revenus à France Travail', 'Base du calcul des jours d’ARE versés, à faire à chaque actualisation.', 'demarche', 'France Travail');
